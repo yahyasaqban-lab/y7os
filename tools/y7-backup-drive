@@ -1,0 +1,43 @@
+#!/bin/bash
+# y7-backup-drive — Automated backup to secondary partition
+# Usage: y7-backup-drive [openclaw|home|all]
+set -e
+DRIVE="/media/y7/2147d656-a432-4b18-9f8b-7c072148d7cb"
+DATE=$(date +%Y%m%d-%H%M)
+LOG="/tmp/y7-backup-drive.log"
+
+GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
+msg() { echo -e "${GREEN}[backup]${NC} $1"; }
+warn(){ echo -e "${YELLOW}[backup]${NC} $1"; }
+err() { echo -e "${RED}[backup]${NC} $1"; }
+
+backup_openclaw() {
+  msg "Backing up OpenClaw..."
+  mkdir -p "$DRIVE/backups/openclaw"
+  cp "$HOME/.openclaw/openclaw.json" "$DRIVE/backups/openclaw/openclaw.json"
+  cp "$HOME/.openclaw/config.yaml" "$DRIVE/backups/openclaw/" 2>/dev/null || true
+  tar czf "$DRIVE/backups/openclaw/workspace-${DATE}.tar.gz" \
+    -C "$HOME/.openclaw/workspace" \
+    --exclude='.git' --exclude='node_modules' --exclude='__pycache__' . 2>/dev/null
+  ls -t "$DRIVE/backups/openclaw/workspace-"*.tar.gz 2>/dev/null | tail -n +3 | xargs rm -f 2>/dev/null
+  msg "OpenClaw done"
+}
+
+backup_home() {
+  msg "Backing up home configs..."
+  mkdir -p "$DRIVE/backups/home"
+  tar czf "$DRIVE/backups/home/configs-${DATE}.tar.gz" \
+    -C "$HOME" \
+    --exclude='.cache' --exclude='.local/share' --exclude='.npm' \
+    --exclude='.openclaw' --exclude='money-machine/.venv' \
+    .bashrc .bash_aliases .profile .gitconfig .ssh .config 2>/dev/null
+  msg "Home configs done"
+}
+
+case "${1:-all}" in
+  openclaw) backup_openclaw ;;
+  home)     backup_home ;;
+  all)      backup_openclaw; backup_home ;;
+  *)        echo "Usage: $0 [openclaw|home|all]"; exit 1 ;;
+esac
+echo "=== $DATE ===" >> "$LOG"
