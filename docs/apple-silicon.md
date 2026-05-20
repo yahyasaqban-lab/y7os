@@ -10,7 +10,7 @@
 ## Option 1: Asahi Linux (Recommended)
 1. Install Asahi: https://asahilinux.org
 2. Boot, open terminal: `curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/y7os/main/scripts/asahi/install-asahi.sh | sudo bash`
-3. Get: Ollama + Metal GPU (2-3x faster), Open WebUI, y7-ai, y7-code
+3. Get: Ollama + Metal GPU (2-3x faster), Open WebUI, y7-ai, y7-code, y7-antigravity
 
 ### Performance (Metal GPU)
 | Mac | RAM | Model | Speed |
@@ -34,4 +34,5 @@ y7-code review file.py
 y7-models list
 y7-web
 y7-status
+y7-antigravity install
 ```

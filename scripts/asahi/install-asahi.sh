@@ -58,7 +58,7 @@ models(){
 tools(){
   msg "Installing Y7 CLI..."
   mkdir -p "$HOME_DIR/bin"; local u="https://raw.githubusercontent.com/yahyasaqban-lab/y7os/main/tools"
-  for t in y7-ai y7-code y7-models y7-status y7-doctor y7-voice y7-web; do
+  for t in y7-ai y7-code y7-models y7-status y7-doctor y7-voice y7-web y7-antigravity; do
     curl -fsSL "$u/$t" -o "$HOME_DIR/bin/$t" >> "$LOG" 2>&1; chmod +x "$HOME_DIR/bin/$t"
     ln -sf "$HOME_DIR/bin/$t" "/usr/local/bin/$t"; msg "  $t"
   done
@@ -82,7 +82,7 @@ main(){
   rm -f "$LOG"; log "=== Y7 Asahi v${VERSION} ==="
   check; deps; ollama_install; docker_install; webui; models; tools; tune
   echo -e "${G}Done!${N} Web: http://localhost:3000 | Dashboard: http://localhost:9090"
-  echo "Commands: y7-ai, y7-code, y7-models, y7-web, y7-status"
+  echo "Commands: y7-ai, y7-code, y7-models, y7-web, y7-status, y7-antigravity"
   log "=== Done ==="
 }
 main "$@"
