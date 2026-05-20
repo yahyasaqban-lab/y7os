@@ -182,7 +182,7 @@ OPTIONS:
     -s, --skip-validation   Skip component validation after install
     --lang en|ar            Set language (en=English, ar=Arabic)
     --backend ollama|llama  Choose AI backend (default: ollama)
-    --light, --minimal      Minimal install (Ollama only, no Docker/Open WebUI)
+    --light, --minimal      Minimal install (no Docker/WebUI/optional packages)
     --no-ask                Skip interactive prompts (auto-select defaults)
     --with-devtools         Include Node.js, Rust, Go toolchains
     --without-antigravity   Skip Google Antigravity CLI install
@@ -1243,14 +1243,31 @@ main() {
     if [[ "$LIGHT_MODE" == "true" ]]; then
         msg_info "LIGHT MODE: Installing minimal stack (no Docker, no Open WebUI)" \
                  "الوضع الخفيف: تثبيت أساسي فقط (بدون Docker، بدون Open WebUI)"
+        msg_info "LIGHT MODE: Skipping optional packages" \
+                 "الوضع الخفيف: تخطي الحزم الاختيارية"
     else
         install_ai_stack
+        
+        # Interactive package selection
+        select_optional_packages
+        install_optional_packages
+        
+        # Offer devops tools
+        if [[ "$ASK_PACKAGES" == "true" ]] && [[ "$LIGHT_MODE" != "true" ]]; then
+            echo ""
+            msg_info \
+                "DevOps tools (Antigravity, agents, dev toolchains) available as separate module." \
+                "أدوات DevOps متاحة كوحدة منفصلة."
+            msg_info \
+                "Run after install: sudo y7-install-devops" \
+                "شغّل بعد التثبيت: sudo y7-install-devops"
+            msg_info \
+                "Or now: y7-install-devops --help" \
+                "أو الآن: y7-install-devops --help"
+            echo ""
+        fi
     fi
     install_y7_tools
-    
-    # Interactive package selection
-    select_optional_packages
-    install_optional_packages
     
     validate_installation
     

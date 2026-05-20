@@ -61,7 +61,7 @@ models(){
 tools(){
   msg "Installing Y7 CLI..."
   mkdir -p "$HOME_DIR/bin"; local u="https://raw.githubusercontent.com/yahyasaqban-lab/y7os/main/tools"
-  for t in y7-ai y7-code y7-models y7-status y7-doctor y7-voice y7-web y7-antigravity; do
+  for t in y7-ai y7-code y7-models y7-status y7-doctor y7-voice y7-web y7-antigravity y7-install-devops; do
     curl -fsSL "$u/$t" -o "$HOME_DIR/bin/$t" >> "$LOG" 2>&1; chmod +x "$HOME_DIR/bin/$t"
     ln -sf "$HOME_DIR/bin/$t" "/usr/local/bin/$t"; msg "  $t"
   done
