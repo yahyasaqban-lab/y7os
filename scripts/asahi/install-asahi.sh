@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
-VERSION="0.2.0"; LOG="/var/log/y7-asahi-install.log"; HOME_DIR="/opt/y7"
+VERSION="0.3.0"; LOG="/var/log/y7-asahi-install.log"; HOME_DIR="/opt/y7"
+ASK=true  # Ask before optional installs
+INSTALL_ANTIGRAVITY=true
+INSTALL_DEVTOOLS=false
 R='\033[0;31m'; G='\033[0;32m'; Y='\033[1;33m'; B='\033[0;34m'; C='\033[0;36m'; W='\033[1m'; N='\033[0m'
 msg(){ echo -e "${G}[y7-asahi]${N} $1"; }
 warn(){ echo -e "${Y}[y7-asahi]${N} $1"; }
@@ -79,7 +82,28 @@ main(){
   echo -e "${B}══════════════════════════════${N}"
   echo -e "${G}  Y7 OS Asahi v${VERSION}${N}"
   echo -e "${B}══════════════════════════════${N}"
-  rm -f "$LOG"; log "=== Y7 Asahi v${VERSION} ==="
+  log "=== Y7 Asahi v${VERSION} ==="
+  
+  # Ask about optional packages
+  if [ "$ASK" = true ]; then
+    echo -e "${C}?${N} Install dev toolchains (Node.js, Rust, Go)? [y/N]: "
+    read -r yn
+    if [[ "$yn" =~ ^[Yy] ]]; then INSTALL_DEVTOOLS=true; fi
+    
+    if [ "$INSTALL_DEVTOOLS" = true ]; then
+      msg "Installing dev toolchains..."
+      if ! command -v node &>/dev/null; then
+        curl -fsSL https://deb.nodesource.com/setup_lts.x | bash >> "$LOG" 2>&1 || true
+        apt-get install -y nodejs >> "$LOG" 2>&1 || true; fi
+      if ! command -v rustc &>/dev/null; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >> "$LOG" 2>&1 || true; fi
+      if ! command -v go &>/dev/null; then
+        wget -q https://go.dev/dl/go1.24.linux-arm64.tar.gz -O /tmp/go.tar.gz &&
+        tar -C /usr/local -xzf /tmp/go.tar.gz && rm -f /tmp/go.tar.gz
+        echo 'export PATH=\$PATH:/usr/local/go/bin' > /etc/profile.d/go.sh; fi
+      msg "Dev tools OK"; fi
+  fi
+  
   check; deps; ollama_install; docker_install; webui; models; tools; tune
   echo -e "${G}Done!${N} Web: http://localhost:3000 | Dashboard: http://localhost:9090"
   echo "Commands: y7-ai, y7-code, y7-models, y7-web, y7-status, y7-antigravity"

@@ -53,6 +53,14 @@ SKIP_VALIDATION=false
 VERBOSE=false
 DRY_RUN=false
 LIGHT_MODE=false
+ASK_PACKAGES=true  # Interactive package selection
+
+# DevOps & optional package flags (auto-populated by --ask-packages)
+INSTALL_AGENTS=false       # AI agents (y7-agents)
+INSTALL_ANTIGRAVITY=false  # Google Antigravity CLI
+INSTALL_CODECLIP=false     # docker-based AI coding
+INSTALL_DOCKER_AI=false    # Extra AI Docker images
+INSTALL_DEVTOOLS=false     # Extra dev tools (node, rust, go)
 
 ################################################################################
 # Bilingual String Functions
@@ -175,12 +183,16 @@ OPTIONS:
     --lang en|ar            Set language (en=English, ar=Arabic)
     --backend ollama|llama  Choose AI backend (default: ollama)
     --light, --minimal      Minimal install (Ollama only, no Docker/Open WebUI)
+    --no-ask                Skip interactive prompts (auto-select defaults)
+    --with-devtools         Include Node.js, Rust, Go toolchains
+    --without-antigravity   Skip Google Antigravity CLI install
 
 EXAMPLES:
     sudo $SCRIPT_NAME                    # Standard installation (English)
     sudo $SCRIPT_NAME --lang ar          # Installation in Arabic
     sudo $SCRIPT_NAME --backend llama    # Use llama.cpp instead of Ollama
     sudo $SCRIPT_NAME --dry-run --verbose  # Simulate with verbose output
+    sudo $SCRIPT_NAME --no-ask           # Headless install, no prompts
 
 REQUIREMENTS:
     - Root/sudo access
@@ -326,6 +338,158 @@ select_ai_backend() {
     fi
     
     log "Selected AI backend: $AI_BACKEND"
+}
+
+################################################################################
+# Optional Package Selection
+################################################################################
+
+prompt_yes_no() {
+    local prompt_en="$1"
+    local prompt_ar="$2"
+    local default="${3:-y}"
+    
+    if [[ "$ASK_PACKAGES" != "true" ]]; then
+        # Non-interactive: return default
+        [[ "$default" == "y" ]] && return 0 || return 1
+    fi
+    
+    local yn
+    if [[ "$LANG_MODE" == "ar" ]]; then
+        echo -ne "${CYAN}?${NC} $prompt_ar [${default^^}/${default,}]: "
+    else
+        echo -ne "${CYAN}?${NC} $prompt_en [${default^^}/${default,}]: "
+    fi
+    read -r yn
+    
+    if [[ -z "$yn" ]]; then
+        [[ "$default" == "y" ]] && return 0 || return 1
+    fi
+    [[ "$yn" =~ ^[Yy] ]] && return 0 || return 1
+}
+
+select_optional_packages() {
+    msg_title "Optional Packages" "الحزم الاختيارية"
+    
+    msg_info \
+        "Choose extra components to install. (Press Enter for default)" \
+        "اختر مكونات إضافية للتثبيت. (اضغط Enter للافتراضي)"
+    echo ""
+    
+    # Google Antigravity CLI
+    if prompt_yes_no \
+        "Install Google Antigravity CLI (agy)?" \
+        "تثبيت Google Antigravity CLI (agy)؟" "y"; then
+        INSTALL_ANTIGRAVITY=true
+        msg_info "  → y7-antigravity will be installed" \
+                 "  → سيتم تثبيت y7-antigravity"
+    fi
+    
+    # AI Agents (y7-agents)
+    if prompt_yes_no \
+        "Install AI agents (y7-agents — Zeus, Dragon, Uta)?" \
+        "تثبيت وكلاء الذكاء الاصطناعي (y7-agents)؟" "n"; then
+        INSTALL_AGENTS=true
+        msg_info "  → AI agent framework will be installed" \
+                 "  → سيتم تثبيت إطار عمل الوكلاء"
+    fi
+    
+    # Dev tools
+    if prompt_yes_no \
+        "Install dev toolchains (Node.js, Rust, Go)?" \
+        "تثبيت أدوات التطوير (Node.js, Rust, Go)؟" "n"; then
+        INSTALL_DEVTOOLS=true
+        msg_info "  → Node.js, Rust, Go toolchains" \
+                 "  → أدوات Node.js, Rust, Go"
+    fi
+    
+    echo ""
+    msg_success "Package selection complete" "تم اختيار الحزم"
+}
+
+################################################################################
+# Optional Package Installers
+################################################################################
+
+install_optional_packages() {
+    msg_title "Installing Optional Packages" "تثبيت الحزم الاختيارية"
+    
+    # Antigravity CLI
+    if [[ "$INSTALL_ANTIGRAVITY" == "true" ]]; then
+        msg_info \
+            "Installing Google Antigravity CLI..." \
+            "جاري تثبيت Google Antigravity CLI..."
+        
+        # Use the y7-antigravity tool if available, or install inline
+        if command -v y7-antigravity &>/dev/null; then
+            bash -c "y7-antigravity install" 2>&1 | tee -a "$LOG_FILE" || true
+        else
+            # Fallback to official installer
+            msg_info "Downloading official installer..." \
+                     "جاري تحميل المثبت الرسمي..."
+            curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/antigravity-install.sh 2>/dev/null && {
+                bash /tmp/antigravity-install.sh >> "$LOG_FILE" 2>&1 || true
+                rm -f /tmp/antigravity-install.sh
+            } || msg_warn \
+                "Antigravity CLI install skipped (not available for this arch)" \
+                "تم تخطي تثبيت Antigravity CLI (غير متاح لهذه المعمارية)"
+        fi
+        
+        if command -v agy &>/dev/null; then
+            msg_success "Antigravity CLI installed (agy)" "تم تثبيت Antigravity CLI"
+        fi
+    fi
+    
+    # AI Agents
+    if [[ "$INSTALL_AGENTS" == "true" ]]; then
+        msg_info \
+            "Installing AI agents (y7-agents)..." \
+            "جاري تثبيت وكلاء الذكاء الاصطناعي..."
+        if command -v y7-agents &>/dev/null; then
+            msg_info "  y7-agents framework is available" "إطار عمل y7-agents متاح"
+        else
+            msg_warn "  y7-agents tool not found — install manually: sudo make install" \
+                     "  أداة y7-agents غير موجودة — ثبّت يدويًا: sudo make install"
+        fi
+    fi
+    
+    # Dev toolchains
+    if [[ "$INSTALL_DEVTOOLS" == "true" ]]; then
+        msg_info \
+            "Installing dev toolchains..." \
+            "جاري تثبيت أدوات التطوير..."
+        
+        # Node.js via nvm
+        if ! command -v node &>/dev/null; then
+            msg_info "  Installing Node.js LTS..." "  جاري تثبيت Node.js..."
+            curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - >> "$LOG_FILE" 2>&1 || true
+            apt-get install -y nodejs >> "$LOG_FILE" 2>&1 || true
+        else
+            msg_info "  Node.js $(node -v) already installed" "  Node.js $(node -v) مثبت بالفعل"
+        fi
+        
+        # Rust via rustup
+        if ! command -v rustc &>/dev/null; then
+            msg_info "  Installing Rust..." "  جاري تثبيت Rust..."
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >> "$LOG_FILE" 2>&1 || true
+            . "$HOME/.cargo/env" 2>/dev/null || true
+        else
+            msg_info "  Rust $(rustc --version) already installed" "  Rust $(rustc --version) مثبت بالفعل"
+        fi
+        
+        # Go
+        if ! command -v go &>/dev/null; then
+            msg_info "  Installing Go..." "  جاري تثبيت Go..."
+            wget -q https://go.dev/dl/go1.24.linux-amd64.tar.gz -O /tmp/go.tar.gz
+            tar -C /usr/local -xzf /tmp/go.tar.gz
+            rm -f /tmp/go.tar.gz
+            echo 'export PATH=$PATH:/usr/local/go/bin' > /etc/profile.d/go.sh
+        else
+            msg_info "  Go $(go version) already installed" "  Go $(go version) مثبت بالفعل"
+        fi
+        
+        msg_success "Dev toolchains installed" "تم تثبيت أدوات التطوير"
+    fi
 }
 
 ################################################################################
@@ -919,6 +1083,12 @@ ${CYAN}Available Commands:${NC}
   y7              - Main CLI
   y7-models       - Model manager
   sudo systemctl status ollama  (if using Ollama)
+  y7-antigravity  - Google Antigravity CLI manager  $(if [[ "$INSTALL_ANTIGRAVITY" != "true" ]]; then echo "(skipped)"; fi)
+  agy             - Antigravity CLI  $(if ! command -v agy &>/dev/null; then echo "(not installed)"; fi)
+
+${CYAN}Optional Packages:${NC}
+  AI Agents       $(if [[ "$INSTALL_AGENTS" == "true" ]]; then echo "${GREEN}✓ Installed${NC}"; else echo "${YELLOW}— Skipped${NC}"; fi)
+  Dev Toolchains  $(if [[ "$INSTALL_DEVTOOLS" == "true" ]]; then echo "${GREEN}✓ Installed${NC}"; else echo "${YELLOW}— Skipped${NC}"; fi)
 
 ${CYAN}Next Steps:${NC}
   1. Download your first model:
@@ -929,6 +1099,10 @@ ${CYAN}Next Steps:${NC}
   
   3. Access Open WebUI:
      http://localhost:3000
+  
+  4. Try Antigravity CLI:
+     agy --help
+     agy login
 
 ${CYAN}Documentation:${NC}
   https://github.com/yahyasaqban-lab/y7os
@@ -963,6 +1137,12 @@ ${CYAN}الأوامر المتاحة:${NC}
   y7              - واجهة سطر الأوامر
   y7-models       - مدير النماذج
   sudo systemctl status ollama  (إذا كنت تستخدم Ollama)
+  y7-antigravity  - مدير Google Antigravity CLI  $(if [[ "$INSTALL_ANTIGRAVITY" != "true" ]]; then echo "(تم التخطي)"; fi)
+  agy             - Antigravity CLI  $(if ! command -v agy &>/dev/null; then echo "(غير مثبت)"; fi)
+
+${CYAN}الحزم الاختيارية:${NC}
+  الوكلاء        $(if [[ "$INSTALL_AGENTS" == "true" ]]; then echo "${GREEN}✓ تم التثبيت${NC}"; else echo "${YELLOW}— تم التخطي${NC}"; fi)
+  أدوات التطوير  $(if [[ "$INSTALL_DEVTOOLS" == "true" ]]; then echo "${GREEN}✓ تم التثبيت${NC}"; else echo "${YELLOW}— تم التخطي${NC}"; fi)
 
 ${CYAN}الخطوات التالية:${NC}
   1. حمّل نموذجك الأول:
@@ -973,6 +1153,9 @@ ${CYAN}الخطوات التالية:${NC}
   
   3. الوصول إلى Open WebUI:
      http://localhost:3000
+  
+  4. جرب Antigravity CLI:
+     agy --help
 
 ${CYAN}التوثيق:${NC}
   https://github.com/yahyasaqban-lab/y7os
@@ -1018,6 +1201,18 @@ main() {
                 AI_BACKEND="$2"
                 shift 2
                 ;;
+            --no-ask)
+                ASK_PACKAGES=false
+                shift
+                ;;
+            --with-devtools)
+                INSTALL_DEVTOOLS=true
+                shift
+                ;;
+            --without-antigravity)
+                INSTALL_ANTIGRAVITY=false
+                shift
+                ;;
             *)
                 msg_error "Unknown option: $1" "خيار غير معروف: $1"
                 show_usage
@@ -1052,6 +1247,10 @@ main() {
         install_ai_stack
     fi
     install_y7_tools
+    
+    # Interactive package selection
+    select_optional_packages
+    install_optional_packages
     
     validate_installation
     
