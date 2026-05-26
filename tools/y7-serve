@@ -129,7 +129,7 @@ APISCRIPT
     echo "  OpenAI compat: http://$HOST:11434/v1"
     echo ""
     echo "Example:"
-    echo "  curl http://localhost:11434/api/generate -d '{"model\":\"tinyllama\",\"prompt\":\"Hello\"}'"
+    echo '  curl http://localhost:11434/api/generate -d '"'"'{"model":"tinyllama","prompt":"Hello"}'"'"'"'"'
     echo ""
     echo "Press Ctrl+C to stop"
 
