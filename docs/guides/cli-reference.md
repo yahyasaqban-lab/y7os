@@ -184,7 +184,7 @@ y7-status --lang ar
 
 ## y7-bench
 
-System benchmarking tool.
+AI inference benchmarking tool. Measures LLM performance on your hardware — tokens/sec, memory usage, load time, and overall score.
 
 ### Usage
 
@@ -196,25 +196,98 @@ y7-bench [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `--quick` | Fast benchmark (30s) |
-| `--full` | Complete benchmark (5min) |
-| `--model <name>` | Test specific model |
-| `--save` | Save results to file |
+| `--quick` | Quick benchmark (default) — tests 1 model with 3 prompts |
+| `--full` | Full benchmark — tests all installed models with 5 prompts each |
+| `--model <name>` | Test a specific model (e.g. `--model llama3.2`) |
+| `--prompts <N>` | Number of test prompts to run (default: 3 quick, 5 full) |
+| `--save` | Save results to `~/.y7os/benchmarks/` as JSON |
+| `--json` | Output results as JSON (for scripting/automation) |
+| `--lang ar` | Arabic interface |
+| `--help, -h` | Show help |
+| `--version, -v` | Show version |
+
+### What's Measured
+
+- **Tokens/sec** — inference speed
+- **Load time** — model loading latency (ms)
+- **Memory delta** — RAM consumed by the model (MB)
+- **Overall Score** — weighted: 40% speed + 20% load + 20% memory + 20% output quality
 
 ### Examples
 
 ```bash
-# Quick benchmark
-y7-bench --quick
+# Quick benchmark (default model, 3 prompts)
+y7-bench
 
-# Full benchmark
+# Full benchmark (all models, 5 prompts)
 y7-bench --full
 
-# Test specific model
-y7-bench --model phi3:mini
+# Test specific model with 10 prompts
+y7-bench --model phi3:mini --prompts 10
 
-# Save results
-y7-bench --save
+# Full benchmark, save results as JSON
+y7-bench --full --save --json
+
+# Compare models programmatically
+y7-bench --full --json | jq '.summary'
+```
+
+### Output
+
+#### Terminal (default)
+```
+═══ Y7 OS AI Benchmark v1.0.0 ═══
+
+System Information:
+  CPU:                 Intel i7-1165G7 (8 cores)
+  RAM:                 16G (free: 12G)
+  GPU:                 Iris Xe Graphics
+
+Testing Model: llama3.2
+  ⏳ Loading model...
+  ✓ Loaded in 1200ms
+  Prompt 1/3: Explain recursion with Python...
+  Prompt 2/3: Write a bash one-liner...
+  Prompt 3/3: What is a thread vs process...
+
+Results:
+  Tokens/sec:          45.2 tokens/sec
+  Total Time:          2100ms avg (per prompt)
+  Tokens Generated:    285 (3 prompts)
+  Load Time:           1200ms avg
+  Memory Used:         512MB avg delta
+  Score:               78.5/100
+```
+
+#### JSON (`--json`)
+```json
+{
+  "version": "1.0.0",
+  "mode": "quick",
+  "timestamp": "2026-05-27T22:00:00+03:00",
+  "system": {
+    "cpu": "Intel i7-1165G7",
+    "cores": 8,
+    "ram_total": "16G",
+    "gpu": "Iris Xe Graphics"
+  },
+  "results": [{
+    "model": "llama3.2",
+    "tokens_per_sec": 45.2,
+    "load_time_ms": 1200,
+    "memory_delta_mb": 512,
+    "total_tokens": 285,
+    "prompts_run": 3,
+    "score": 78.5
+  }],
+  "summary": {
+    "duration_seconds": 18,
+    "fastest_model": "llama3.2",
+    "fastest_tps": 45.2,
+    "best_overall": "llama3.2",
+    "best_score": 78.5
+  }
+}
 ```
 
 ---

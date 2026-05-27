@@ -2,6 +2,9 @@
 
 ## v0.3.0 — Solid AI Distro (May 18, 2026)
 
+### New Tools
+- **y7-bench**: AI inference benchmarking tool — measures tokens/sec, memory usage, load time, and overall score across all installed models. Supports quick/full modes, JSON output, Arabic, and result saving. (#PR)
+
 ### New Infrastructure
 - y7-web systemd service: Dashboard auto-starts on boot
 - Watchdog timer: Auto-restarts crashed services every 60s

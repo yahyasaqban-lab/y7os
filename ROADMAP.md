@@ -34,7 +34,7 @@
 
 ### Tools
 - [ ] y7-install tool for on-demand package installation
-- [ ] y7-bench benchmarking tool
+- [x] y7-bench benchmarking tool
 - [ ] y7-backup for model/config backup
 
 ---
