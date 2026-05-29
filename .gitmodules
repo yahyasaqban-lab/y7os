@@ -1,0 +1,3 @@
+[submodule "upstream/anolisa"]
+	path = upstream/anolisa
+	url = https://github.com/alibaba/ANOLISA.git
