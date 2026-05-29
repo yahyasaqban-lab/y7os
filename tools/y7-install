@@ -394,6 +394,15 @@ select_optional_packages() {
                  "  → سيتم تثبيت إطار عمل الوكلاء"
     fi
     
+    # ANOLISA Agentic OS (Alibaba)
+    if prompt_yes_no \
+        "Install ANOLISA Agentic OS (cosh, tokenless, agent-memory)?" \
+        "تثبيت ANOLISA Agentic OS (نظام تشغيل للوكلاء)؟" "n"; then
+        INSTALL_ANOLISA=true
+        msg_info "  → ANOLISA: AI terminal, token optimizer, MCP memory" \
+                 "  → ANOLISA: محطة ذكاء اصطناعي، محسن الرموز، ذاكرة MCP"
+    fi
+    
     # Dev tools
     if prompt_yes_no \
         "Install dev toolchains (Node.js, Rust, Go)?" \

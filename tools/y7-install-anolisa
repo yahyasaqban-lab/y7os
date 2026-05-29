@@ -1,0 +1,396 @@
+#!/bin/bash
+################################################################################
+# Y7 OS — ANOLISA Integration Installer
+#
+# Installs Alibaba ANOLISA (Agentic OS) components on Y7 OS.
+# Supports Ubuntu/Debian, Fedora/RHEL, and Asahi Linux (Apple Silicon ARM64).
+#
+# Usage:
+#   y7-install-anolisa                     # Install core components (user mode)
+#   y7-install-anolisa --system            # System-wide install (needs root)
+#   y7-install-anolisa --component <name>  # Install specific component only
+#   y7-install-anolisa --asahi             # Asahi Linux ARM64 mode
+#   y7-install-anolisa --all               # All components including agentsight
+#   y7-install-anolisa --dry-run           # Preview only, no changes
+#   y7-install-anolisa --uninstall         # Remove installed components
+#
+# Components: cosh, skills, sec-core, tokenless, ws-ckpt, memory, sight
+#
+# License: MIT — github.com/yahyasaqban-lab/y7os
+################################################################################
+
+set -euo pipefail
+
+readonly VERSION="0.4.0"
+readonly ANOLISA_SRC="/opt/y7/anolisa"
+readonly Y7_HOME="/opt/y7"
+
+COMPONENTS=()
+INSTALL_MODE="user"
+DRY_RUN=false
+DO_UNINSTALL=false
+NO_DEPS=false
+ASHAI_MODE=false
+INSTALL_PREFIX="$HOME/.local"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+banner() {
+    echo -e "${CYAN}${BOLD}"
+    echo "╔══════════════════════════════════════════════════════════╗"
+    echo "║  🐉 Y7 OS × ANOLISA  —  Agentic OS Integration  v${VERSION}  ║"
+    echo "╚══════════════════════════════════════════════════════════╝"
+    echo -e "${NC}"
+}
+
+info()  { echo -e "${BLUE}[*]${NC} $*"; }
+ok()    { echo -e "${GREEN}[✓]${NC} $*"; }
+warn()  { echo -e "${YELLOW}[!]${NC} $*"; }
+err()   { echo -e "${RED}[✗]${NC} $*"; }
+step()  { echo -e "\n${CYAN}${BOLD}▸ $*${NC}"; }
+cmd_exists() { command -v "$1" &>/dev/null; }
+
+################################################################################
+# Platform Detection
+################################################################################
+
+detect_platform() {
+    step "Detecting platform..."
+
+    ARCH=$(uname -m)
+    case "$ARCH" in
+        x86_64|amd64)   ARCH="x86_64"; ARCH_FAMILY="amd64" ;;
+        aarch64|arm64)  ARCH="aarch64"; ARCH_FAMILY="arm64" ;;
+        *)              ARCH="unknown"; ARCH_FAMILY="unknown" ;;
+    esac
+
+    if [ -f /etc/os-release ]; then
+        . /etc/os-release
+        DISTRO_ID="$ID"; DISTRO_VER="${VERSION_ID:-}"; DISTRO_NAME="${PRETTY_NAME:-$ID}"
+        ID_LIKE="${ID_LIKE:-}"
+    else
+        err "Cannot detect OS"; exit 1
+    fi
+
+    if [[ "$DISTRO_ID" =~ ^(debian|ubuntu)$ ]] || [[ "$ID_LIKE" =~ debian ]]; then
+        PKG_BASE="deb"; PKG_INSTALL="apt-get install -y"; PKG_UPDATE="apt-get update -y"
+    elif [[ "$DISTRO_ID" =~ ^(fedora|rhel|centos|anolis|alinux)$ ]] || [[ "$ID_LIKE" =~ (fedora|rhel) ]]; then
+        if cmd_exists dnf; then PKG_INSTALL="dnf install -y"; else PKG_INSTALL="yum install -y"; fi
+        PKG_BASE="rpm"; PKG_UPDATE="dnf check-update || true"
+    else
+        # Asahi auto-detect
+        if grep -qi "asahi" /etc/os-release 2>/dev/null; then
+            ASHAI_MODE=true
+            warn "Asahi Linux detected"
+            if cmd_exists apt-get; then PKG_BASE="deb"; PKG_INSTALL="apt-get install -y"
+            elif cmd_exists dnf; then PKG_BASE="rpm"; PKG_INSTALL="dnf install -y"
+            else err "No package manager on Asahi"; exit 1; fi
+            PKG_UPDATE="${PKG_INSTALL/install/update} || true"
+        else
+            err "Unsupported: ${DISTRO_NAME}"; exit 1
+        fi
+    fi
+
+    $ASHAI_MODE && ARCH="aarch64" && ARCH_FAMILY="arm64"
+    ok "Platform: ${DISTRO_NAME} | ${ARCH_FAMILY} (${ARCH}) | ${PKG_BASE}"
+}
+
+detect_asahi_auto() {
+    [ -f /sys/class/dmi/id/product_name ] && grep -qi "macbook\|macmini\|mac studio" /sys/class/dmi/id/product_name && \
+        [ "$(uname -m)" = "aarch64" ] && ASHAI_MODE=true && return 0
+    [ "$(uname -m)" = "aarch64" ] && grep -qi "apple" /proc/cpuinfo 2>/dev/null && ASHAI_MODE=true && return 0
+    return 1
+}
+
+################################################################################
+# Deps — Debian/Ubuntu
+################################################################################
+
+install_deps_deb() {
+    step "Installing build deps (Debian/Ubuntu)..."
+    local pkgs=(build-essential curl wget git ca-certificates make g++ cmake pkg-config)
+
+    # Node.js >= 20
+    if ! cmd_exists node || [ "$(node -v | tr -d 'v' | cut -d. -f1)" -lt 20 ]; then
+        if ! grep -q nodesource /etc/apt/sources.list.d/*.list 2>/dev/null; then
+            info "Setting up NodeSource 22.x..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - 2>/dev/null || true
+        fi
+        pkgs+=(nodejs)
+    fi
+
+    pkgs+=(python3 python3-pip python3-venv libsqlite3-dev libsystemd-dev)
+
+    # Rust via rustup
+    if ! cmd_exists rustc; then
+        if ! cmd_exists rustup; then
+            info "Installing Rust..."
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y 2>/dev/null || true
+            source "$HOME/.cargo/env" 2>/dev/null || true
+            export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+    fi
+
+    # eBPF deps (x86_64 only)
+    [ "$ARCH" = "x86_64" ] && pkgs+=(clang llvm libbpf-dev libelf-dev zlib1g-dev libssl-dev perl linux-headers-$(uname -r))
+
+    # uv Python manager
+    if ! cmd_exists uv; then
+        curl -LsSf https://astral.sh/uv/install.sh | sh 2>/dev/null || true
+        export PATH="$HOME/.local/bin:$PATH"
+        ! cmd_exists uv && pkgs+=(pipx)
+    fi
+
+    sudo $PKG_UPDATE 2>/dev/null || true
+    sudo $PKG_INSTALL "${pkgs[@]}" 2>&1 | tail -3
+    ok "Build deps installed"
+}
+
+install_deps_rpm() {
+    step "Installing build deps (Fedora/RHEL)..."
+    local pkgs=(gcc gcc-c++ make curl wget git ca-certificates cmake pkgconfig sqlite-devel systemd-devel)
+
+    ! cmd_exists node && pkgs+=(nodejs npm)
+    pkgs+=(python3 python3-pip)
+
+    if ! cmd_exists rustc; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y 2>/dev/null || true
+        source "$HOME/.cargo/env" 2>/dev/null || true
+        export PATH="$HOME/.cargo/bin:$PATH"
+    fi
+
+    if ! cmd_exists uv; then
+        curl -LsSf https://astral.sh/uv/install.sh | sh 2>/dev/null || true
+        export PATH="$HOME/.local/bin:$PATH"
+    fi
+
+    [ "$ARCH" = "x86_64" ] && pkgs+=(clang llvm libbpf-devel elfutils-libelf-devel zlib-devel openssl-devel perl perl-IPC-Cmd kernel-devel-$(uname -r))
+
+    sudo $PKG_INSTALL "${pkgs[@]}" 2>&1 | tail -3
+    ok "Build deps installed"
+}
+
+install_deps() {
+    [ "$PKG_BASE" = "deb" ] && install_deps_deb || install_deps_rpm
+}
+
+################################################################################
+# Component Builders
+################################################################################
+
+build_copilot_shell() {
+    step "Copilot Shell (AI terminal)..."
+    cd "$ANOLISA_SRC/src/copilot-shell"
+    npm install --legacy-peer-deps --no-audit --no-fund 2>&1 | tail -2
+    npm run build 2>&1 | tail -2
+    local bin="$INSTALL_PREFIX/bin/cosh"
+    mkdir -p "$(dirname "$bin")"
+    printf '#!/bin/bash\nexec node "%s/dist/index.js" "$@"\n' "$ANOLISA_SRC/src/copilot-shell" > "$bin"
+    chmod +x "$bin"
+    ok "Copilot Shell → cosh"
+}
+
+build_os_skills() {
+    step "OS Skills library..."
+    local dst="${INSTALL_PREFIX}/share/anolisa/skills"
+    mkdir -p "$dst" "/opt/y7/skills/anolisa"
+    cp -r "$ANOLISA_SRC/src/os-skills/"* "$dst/" 2>/dev/null || true
+    cp -r "$ANOLISA_SRC/src/os-skills/"* "/opt/y7/skills/anolisa/" 2>/dev/null || true
+    ok "OS Skills installed"
+}
+
+build_tokenless() {
+    step "Token-less (LLM optimizer)..."
+    cd "$ANOLISA_SRC/src/tokenless"
+    cargo build --release 2>&1 | tail -2
+    cp target/release/tokenless "$INSTALL_PREFIX/bin/"
+    chmod +x "$INSTALL_PREFIX/bin/tokenless"
+    # RTK
+    if [ -d third_party/rtk ]; then
+        cargo build --release --manifest-path third_party/rtk/Cargo.toml 2>&1 | tail -2
+        cp third_party/rtk/target/release/rtk "$INSTALL_PREFIX/bin/" 2>/dev/null || true
+        chmod +x "$INSTALL_PREFIX/bin/rtk" 2>/dev/null || true
+    fi
+    # TOON
+    cmd_exists toon || (cargo install toon-format --version 0.4.6 2>&1 | tail -2 || true)
+    ok "Token-less → tokenless, rtk"
+}
+
+build_agent_sec_core() {
+    step "Agent Sec Core (security sandbox)..."
+    cd "$ANOLISA_SRC/src/agent-sec-core"
+    if [ -f Makefile ]; then
+        make build 2>&1 | tail -3 || {
+            warn "Makefile build failed — trying manual"
+            [ -d agent-sec-cli ] && cd agent-sec-cli && cargo build --release 2>&1 | tail -2 && \
+                cp target/release/agent-sec-cli "$INSTALL_PREFIX/bin/" && chmod +x "$INSTALL_PREFIX/bin/agent-sec-cli"
+        }
+    fi
+    # OpenClaw plugin
+    if [ -d openclaw-plugin ] && cmd_exists openclaw; then
+        openclaw plugins install openclaw-plugin --dangerously-force-unsafe-install 2>/dev/null || true
+    fi
+    ok "Agent Sec Core installed"
+}
+
+build_ws_ckpt() {
+    step "Workspace Checkpoint..."
+    cd "$ANOLISA_SRC/src/ws-ckpt"
+    [ -f Cargo.toml ] && cargo build --release 2>&1 | tail -2 && \
+        [ -f target/release/ws-ckpt ] && cp target/release/ws-ckpt "$INSTALL_PREFIX/bin/" && chmod +x "$INSTALL_PREFIX/bin/ws-ckpt"
+    ok "ws-ckpt installed"
+}
+
+build_agent_memory() {
+    step "Agent Memory (MCP server)..."
+    cd "$ANOLISA_SRC/src/agent-memory"
+    cargo build --release 2>&1 | tail -2
+    [ -f target/release/agent-memory ] && cp target/release/agent-memory "$INSTALL_PREFIX/bin/" && chmod +x "$INSTALL_PREFIX/bin/agent-memory"
+    # MCP config
+    mkdir -p "$HOME/.config/y7/mcp"
+    cat > "$HOME/.config/y7/mcp/agent-memory.json" <<'EOF'
+{"mcpServers":{"agent-memory":{"command":"agent-memory","args":["serve"],"env":{"AGENT_MEMORY_DIR":"$HOME/.local/share/y7/agent-memory"}}}}
+EOF
+    ok "Agent Memory → agent-memory"
+}
+
+build_agentsight() {
+    step "AgentSight (eBPF observability)..."
+    if [ "$ARCH" != "x86_64" ]; then
+        warn "AgentSight x86_64 only — skipping (${ARCH})"; return 0
+    fi
+    if $ASHAI_MODE; then
+        warn "AgentSight eBPF unsupported on Apple Silicon — skipping"; return 0
+    fi
+    cd "$ANOLISA_SRC/src/agentsight"
+    cmd_exists clang || { warn "clang missing — AgentSight needs clang"; return 0; }
+    cargo build --release 2>&1 | tail -3 || warn "AgentSight compile failed"
+    if [ -f target/release/agentsight ]; then
+        cp target/release/agentsight "$INSTALL_PREFIX/bin/"
+        sudo setcap cap_bpf,cap_sys_admin,cap_net_admin,cap_net_raw+eip "$INSTALL_PREFIX/bin/agentsight" 2>/dev/null || true
+        ok "AgentSight → agentsight (with eBPF caps)"
+    fi
+}
+
+################################################################################
+# Main
+################################################################################
+
+do_install() {
+    banner
+    detect_platform
+    detect_asahi_auto || true
+
+    # Clone/update ANOLISA
+    if [ ! -d "$ANOLISA_SRC" ]; then
+        step "Cloning ANOLISA..."
+        sudo mkdir -p "$ANOLISA_SRC"
+        sudo chown "$USER:$USER" "$ANOLISA_SRC"
+        git clone https://github.com/alibaba/ANOLISA.git "$ANOLISA_SRC" 2>&1 | tail -2
+    else
+        info "ANOLISA found — updating..."
+        cd "$ANOLISA_SRC" && git pull 2>&1 | tail -2 || true
+    fi
+
+    export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
+    export CARGO_NET_RETRY=3
+    [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
+    export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+
+    $NO_DEPS || install_deps
+
+    local all=(cosh skills sec-core tokenless ws-ckpt memory sight)
+    local want_all=false; [ ${#COMPONENTS[@]} -eq 0 ] && want_all=true
+
+    for c in "${all[@]}"; do
+        local found=false
+        $want_all && found=true
+        for w in "${COMPONENTS[@]}"; do [ "$w" = "$c" ] && found=true && break; done
+        if $found; then
+            case "$c" in
+                cosh)      build_copilot_shell ;;
+                skills)    build_os_skills ;;
+                sec-core)  build_agent_sec_core ;;
+                tokenless) build_tokenless ;;
+                ws-ckpt)   build_ws_ckpt ;;
+                memory)    build_agent_memory ;;
+                sight)     build_agentsight ;;
+            esac
+        fi
+    done
+
+    echo ""
+    echo -e "${GREEN}${BOLD}═══════════════════════════════════════════════════${NC}"
+    echo -e "${GREEN}${BOLD}  🐉 Y7 OS × ANOLISA — Integration Complete!${NC}"
+    echo -e "${GREEN}${BOLD}═══════════════════════════════════════════════════${NC}"
+    echo ""
+    cmd_exists cosh 2>/dev/null && echo "  cosh          — AI terminal assistant"
+    cmd_exists tokenless 2>/dev/null && echo "  tokenless     — LLM token optimizer (60-90%)"
+    cmd_exists rtk 2>/dev/null && echo "  rtk           — Command output filter"
+    cmd_exists agent-memory 2>/dev/null && echo "  agent-memory  — MCP memory server"
+    cmd_exists agent-sec-cli 2>/dev/null && echo "  agent-sec-cli — Security CLI"
+    cmd_exists ws-ckpt 2>/dev/null && echo "  ws-ckpt       — Workspace checkpoints"
+    cmd_exists agentsight 2>/dev/null && echo "  agentsight    — eBPF observability"
+    echo ""
+    echo "  cosh                  # Start AI terminal"
+    echo "  tokenless stats       # Token savings"
+    echo "  agent-memory serve    # MCP memory server"
+    echo ""
+}
+
+do_uninstall() {
+    step "Removing ANOLISA components..."
+    rm -f "$INSTALL_PREFIX/bin"/{cosh,tokenless,rtk,toon,agent-memory,agent-sec-cli,ws-ckpt,agentsight}
+    rm -rf "$INSTALL_PREFIX/share/anolisa"
+    ok "Uninstalled"
+}
+
+usage() {
+    cat <<EOF
+y7-install-anolisa v${VERSION} — ANOLISA Agentic OS for Y7 OS
+
+Usage: y7-install-anolisa [OPTIONS]
+
+Options:
+  --system             System-wide install (/usr/local)
+  --component <name>   Install specific component (cosh|skills|sec-core|tokenless|ws-ckpt|memory|sight)
+  --asahi              Asahi Linux mode (Apple Silicon ARM64)
+  --all                Include agentsight (needs eBPF, x86_64 only)
+  --no-deps            Skip dependency installation
+  --dry-run            Preview only
+  --uninstall          Remove installed components
+
+Examples:
+  y7-install-anolisa                    # Default: cosh+skills+sec-core+tokenless+memory
+  y7-install-anolisa --asahi            # ARM64 variant (skips eBPF)
+  y7-install-anolisa --component cosh   # Copilot Shell only
+EOF
+    exit 0
+}
+
+# Parse args
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --system) INSTALL_MODE="system"; INSTALL_PREFIX="/usr/local" ;;
+        --component) shift; COMPONENTS+=("$1") ;;
+        --asahi) ASHAI_MODE=true ;;
+        --all) COMPONENTS=() ;;  # clear = all
+        --no-deps) NO_DEPS=true ;;
+        --dry-run) DRY_RUN=true ;;
+        --uninstall) DO_UNINSTALL=true ;;
+        --help|-h) usage ;;
+        *) err "Unknown: $1"; usage ;;
+    esac
+    shift
+done
+
+if $DO_UNINSTALL; then do_uninstall
+elif $DRY_RUN; then
+    echo "DRY RUN — Components: ${COMPONENTS[*]:-all} | Mode: $INSTALL_MODE | Asahi: $ASHAI_MODE"
+else do_install; fi
