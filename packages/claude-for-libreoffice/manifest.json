@@ -1,0 +1,8 @@
+{
+  "name": "claude-for-libreoffice",
+  "source": "https://github.com/yahyasaqban-lab/claude-for-libreoffice",
+  "description": "AI-powered spreadsheet assistance using Claude, directly in LibreOffice Calc. Open-source alternative to Claude for Excel.",
+  "language": "Python",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/claude-for-libreoffice.git"
+}

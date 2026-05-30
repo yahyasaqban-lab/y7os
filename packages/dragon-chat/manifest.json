@@ -1,0 +1,8 @@
+{
+  "name": "dragon-chat",
+  "source": "https://github.com/yahyasaqban-lab/dragon-chat",
+  "description": "\ud83d\udc09 Discord alternative built on Matrix + LiveKit. Desktop (Electron) + Mobile (Flutter) + Server setup.",
+  "language": "Dart",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/dragon-chat.git"
+}

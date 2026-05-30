@@ -1,0 +1,8 @@
+{
+  "name": "ai-coding-environment",
+  "source": "https://github.com/yahyasaqban-lab/ai-coding-environment",
+  "description": "Zellij-based AI development environment with Claude, Lazygit, and Yazi",
+  "language": "Shell",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/ai-coding-environment.git"
+}

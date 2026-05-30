@@ -1,0 +1,18 @@
+{
+  "name": "y7os-asahi",
+  "source": "https://github.com/yahyasaqban-lab/y7os-asahi",
+  "description": "AI-first Linux distro for Apple Silicon Macs (M1/M2/M3/M4). Built on Fedora Asahi Remix.",
+  "language": "Shell",
+  "topics": [
+    "ai",
+    "apple-silicon",
+    "asahi",
+    "fedora",
+    "linux",
+    "m1",
+    "m2",
+    "m3",
+    "ollama"
+  ],
+  "clone_url": "https://github.com/yahyasaqban-lab/y7os-asahi.git"
+}

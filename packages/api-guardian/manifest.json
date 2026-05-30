@@ -1,0 +1,8 @@
+{
+  "name": "api-guardian",
+  "source": "https://github.com/yahyasaqban-lab/api-guardian",
+  "description": "\ud83d\udee1\ufe0f Multi-API failover system for OpenClaw - Keep your AI assistant alive across Claude, Gemini, OpenAI, and Mistral",
+  "language": "HTML",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/api-guardian.git"
+}

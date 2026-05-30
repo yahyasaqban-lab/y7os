@@ -1,0 +1,8 @@
+{
+  "name": "claude-container-audit",
+  "source": "https://github.com/yahyasaqban-lab/claude-container-audit",
+  "description": "",
+  "language": "Python",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/claude-container-audit.git"
+}

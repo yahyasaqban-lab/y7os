@@ -1,0 +1,8 @@
+{
+  "name": "api-guardian-public",
+  "source": "https://github.com/yahyasaqban-lab/api-guardian-public",
+  "description": "\ud83d\udee1\ufe0f Multi-API failover system for AI applications - Keep your AI services alive across OpenAI, Claude, Gemini, Mistral, and Groq with zero downtime",
+  "language": "HTML",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/api-guardian-public.git"
+}

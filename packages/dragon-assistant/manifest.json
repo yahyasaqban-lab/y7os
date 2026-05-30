@@ -1,0 +1,8 @@
+{
+  "name": "dragon-assistant",
+  "source": "https://github.com/yahyasaqban-lab/dragon-assistant",
+  "description": "Minimal OpenClaw clone - Mistral-powered personal AI assistant",
+  "language": "TypeScript",
+  "topics": [],
+  "clone_url": "https://github.com/yahyasaqban-lab/dragon-assistant.git"
+}
