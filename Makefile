@@ -71,6 +71,17 @@ setup-hooks:
 	@pre-commit install
 	@echo "Pre-commit hooks installed!"
 
+iso:
+	@echo "Building Y7 OS ISO..."
+	@bash iso/build.sh
+
+archive:
+	@echo "Archiving current build..."
+	@mkdir -p iso/archive
+	@cp iso/*.iso iso/archive/ 2>/dev/null || echo "No ISO files to archive"
+	@echo "Done."
+
 clean:
 	@rm -f *.tmp *.log
+	@rm -rf /tmp/y7os-iso-build 2>/dev/null || true
 	@echo "Cleaned."
