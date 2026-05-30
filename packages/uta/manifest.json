@@ -1,0 +1,36 @@
+{
+  "name": "uta",
+  "version": "7.0.0",
+  "description": "Uta — AI Coding Agent Platform",
+  "author": "Yahya Saqban",
+  "license": "MIT",
+  "dependencies": [],
+  "architecture": {
+    "linux": "x86_64",
+    "macos": "universal (arm64 + x86_64)"
+  },
+  "install_methods": {
+    "linux_deb": "Uta_7.0.0_amd64.deb",
+    "linux_rpm": "Uta-7.0.0-1.x86_64.rpm",
+    "macos": "Uta_7.0.0_universal.dmg",
+    "binary": "bin/uta"
+  },
+  "config": {
+    "config_dir": "$HOME/.uta",
+    "memory_db": "$HOME/.uta/memory.db",
+    "plugins_dir": "$HOME/.uta/plugins",
+    "mcp_servers_env": "UTA_MCP_SERVERS",
+    "backend_port": 8080
+  },
+  "features": [
+    "Code editor with Monaco",
+    "AI chat panel (FloatingChat)",
+    "Plugin system (native .so/.dylib)",
+    "MCP client (any MCP server)",
+    "Memory SQLite with FTS5 search",
+    "Git integration",
+    "Terminal panel",
+    "Permission profiles (4 levels)",
+    "5 themes (Uta Dark, Ocean, Mocha, Matrix, Amber)"
+  ]
+}
