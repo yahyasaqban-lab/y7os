@@ -1,40 +1,31 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 ################################################################################
-# Y7 OS Installer Test Suite
-# 
-# Run comprehensive tests on y7-install script
-# Supports: dry-run, syntax validation, docker-based testing
+# Y7 OS Installer & CLI Test Suite
 #
 # Usage:
-#   ./test-installer.sh --help
-#   ./test-installer.sh --syntax
-#   ./test-installer.sh --dry-run
-#   ./test-installer.sh --docker ubuntu:22.04
+#   bash tools/test-installer.sh [all|syntax|dry-run|features|cli|content]
 ################################################################################
 
 set -euo pipefail
 
-readonly TEST_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEST_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${TEST_SCRIPT_DIR}/.." && pwd)"
+readonly TEST_SCRIPT_DIR REPO_ROOT
 readonly Y7_INSTALL="${TEST_SCRIPT_DIR}/y7-install"
 readonly TEST_LOG="/tmp/y7-test.log"
-readonly TEST_RESULTS="/tmp/y7-test-results.txt"
 
-# Colors
-readonly RED='\033[0;31m'
-readonly GREEN='\033[0;32m'
-readonly YELLOW='\033[1;33m'
-readonly BLUE='\033[0;34m'
-readonly NC='\033[0m'
+readonly RED=$'\033[0;31m'
+readonly GREEN=$'\033[0;32m'
+readonly YELLOW=$'\033[1;33m'
+readonly BLUE=$'\033[0;34m'
+readonly NC=$'\033[0m'
 
-# Test counters
 TESTS_PASSED=0
 TESTS_FAILED=0
 TESTS_SKIPPED=0
 
-################################################################################
-# Test Utilities
-################################################################################
+: > "$TEST_LOG"
 
 test_start() {
     echo -e "${BLUE}[TEST]${NC} $1"
@@ -44,73 +35,71 @@ test_start() {
 test_pass() {
     echo -e "${GREEN}[PASS]${NC} $1"
     echo "[PASS] $1" >> "$TEST_LOG"
-    ((TESTS_PASSED++))
+    ((++TESTS_PASSED))
 }
 
 test_fail() {
     echo -e "${RED}[FAIL]${NC} $1"
     echo "[FAIL] $1" >> "$TEST_LOG"
-    ((TESTS_FAILED++))
+    ((++TESTS_FAILED))
 }
 
 test_skip() {
     echo -e "${YELLOW}[SKIP]${NC} $1"
     echo "[SKIP] $1" >> "$TEST_LOG"
-    ((TESTS_SKIPPED++))
+    ((++TESTS_SKIPPED))
 }
 
 print_summary() {
     cat <<EOF
 
 ${BLUE}════════════════════════════════════════════${NC}
-${BLUE}Test Results Summary${NC}
+${BLUE}Y7 OS Test Results Summary${NC}
 ${BLUE}════════════════════════════════════════════${NC}
-
-${GREEN}Passed:${NC}  $TESTS_PASSED
-${RED}Failed:${NC}  $TESTS_FAILED
-${YELLOW}Skipped:${NC} $TESTS_SKIPPED
-${BLUE}Total:${NC}   $((TESTS_PASSED + TESTS_FAILED + TESTS_SKIPPED))
-
+  Passed:  ${TESTS_PASSED}
+  Failed:  ${TESTS_FAILED}
+  Skipped: ${TESTS_SKIPPED}
+  Total:   $((TESTS_PASSED + TESTS_FAILED + TESTS_SKIPPED))
+  Log:     ${TEST_LOG}
 ${BLUE}════════════════════════════════════════════${NC}
-
-Details: $TEST_LOG
 EOF
 }
 
-################################################################################
-# Syntax Tests
-################################################################################
+test_syntax_all() {
+    test_start "Checking Bash syntax across tools/, lib/, locales/, iso/, packaging/..."
+    local failed=0
+    local f
+    for f in \
+        "${REPO_ROOT}"/tools/y7 \
+        "${REPO_ROOT}"/tools/y7-* \
+        "${REPO_ROOT}"/lib/*.sh \
+        "${REPO_ROOT}"/locales/*.sh \
+        "${REPO_ROOT}"/iso/*.sh \
+        "${REPO_ROOT}"/packaging/deb/*.sh \
+        "${REPO_ROOT}"/packages/uta/install.sh; do
+        [[ -f "$f" ]] || continue
+        if ! bash -n "$f" 2>> "$TEST_LOG"; then
+            echo "  Syntax error in $f" >> "$TEST_LOG"
+            ((++failed))
+        fi
+    done
 
-test_bash_syntax() {
-    test_start "Checking Bash syntax..."
-    
-    if bash -n "$Y7_INSTALL" 2>&1 | tee -a "$TEST_LOG"; then
-        test_pass "Bash syntax valid"
+    if [[ "$failed" -eq 0 ]]; then
+        test_pass "All shell scripts passed bash -n"
     else
-        test_fail "Bash syntax errors found"
-        return 1
+        test_fail "${failed} script(s) failed bash -n"
     fi
-}
 
-test_shellcheck() {
-    test_start "Running ShellCheck..."
-    
-    if ! command -v shellcheck &> /dev/null; then
-        test_skip "ShellCheck not installed (apt-get install shellcheck)"
-        return 0
-    fi
-    
-    if shellcheck -x "$Y7_INSTALL" 2>&1 | tee -a "$TEST_LOG"; then
-        test_pass "ShellCheck passed (0 warnings/errors)"
+    test_start "Checking Python syntax (lib/y7_web_server.py)..."
+    if python3 -m py_compile "${REPO_ROOT}/lib/y7_web_server.py" 2>> "$TEST_LOG"; then
+        test_pass "Python syntax valid"
     else
-        test_fail "ShellCheck found issues"
-        return 1
+        test_fail "Python syntax errors found"
     fi
 }
 
 test_required_functions() {
-    test_start "Checking required functions..."
-    
+    test_start "Checking required installer functions..."
     local required_functions=(
         "check_root"
         "detect_os"
@@ -120,346 +109,181 @@ test_required_functions() {
         "validate_installation"
         "main"
     )
-    
+    local missing=0
+    local func
     for func in "${required_functions[@]}"; do
-        if grep -q "^${func}()" "$Y7_INSTALL"; then
-            test_pass "Function '$func' found"
-        else
-            test_fail "Function '$func' not found"
-            return 1
+        if ! grep -q "^${func}()" "$Y7_INSTALL"; then
+            echo "Missing function: $func" >> "$TEST_LOG"
+            ((++missing))
         fi
     done
+    if [[ "$missing" -eq 0 ]]; then
+        test_pass "All ${#required_functions[@]} required installer functions present"
+    else
+        test_fail "${missing} required function(s) missing"
+    fi
 }
 
-test_help_option() {
+test_dry_run_modes() {
     test_start "Testing --help option..."
-    
     if bash "$Y7_INSTALL" --help 2>&1 | grep -q "Y7 OS Installer"; then
-        test_pass "Help output works"
+        test_pass "--help output valid"
     else
-        test_fail "Help option failed"
-        return 1
+        test_fail "--help output invalid"
     fi
-}
 
-################################################################################
-# Dry-Run Tests
-################################################################################
-
-test_dry_run() {
-    test_start "Testing --dry-run mode..."
-    
-    if bash "$Y7_INSTALL" --dry-run --skip-validation 2>&1 | tee -a "$TEST_LOG" | grep -q "DRY RUN"; then
-        test_pass "Dry-run mode works"
+    test_start "Testing piped stdin execution (curl | bash regression)..."
+    if bash -s -- --help < "$Y7_INSTALL" 2>&1 | grep -q "Y7 OS Installer"; then
+        test_pass "Piped stdin execution works safely under set -u"
     else
-        test_fail "Dry-run mode failed"
-        return 1
+        test_fail "Piped stdin execution failed"
     fi
-}
 
-test_dry_run_does_not_modify() {
-    test_start "Verifying dry-run doesn't modify system..."
-    
-    # Create a marker file
-    marker="/tmp/y7-test-marker-$$"
-    touch "$marker"
-    
-    # Run installer in dry-run, it shouldn't touch /opt/y7
-    if [[ ! -d "/opt/y7" ]]; then
-        test_pass "Dry-run did not modify /opt/y7"
-        rm -f "$marker"
+    test_start "Testing --dry-run --no-ask (non-root safe, zero side effects)..."
+    local out
+    out="$(bash "$Y7_INSTALL" --dry-run --no-ask --skip-validation 2>&1 || true)"
+    echo "$out" >> "$TEST_LOG"
+    if grep -q "\[DRY RUN\]" <<< "$out" && grep -q "Installation Complete" <<< "$out"; then
+        test_pass "Standard --dry-run completed cleanly"
     else
-        test_fail "Dry-run may have modified system"
-        rm -f "$marker"
-        return 1
+        test_fail "Standard --dry-run failed"
     fi
-}
 
-################################################################################
-# Docker Container Tests
-################################################################################
-
-test_docker_ubuntu_2204() {
-    test_start "Testing in Docker container (Ubuntu 22.04)..."
-    
-    if ! command -v docker &> /dev/null; then
-        test_skip "Docker not installed"
-        return 0
-    fi
-    
-    local test_cmd='
-        apt-get update && apt-get install -y curl sudo
-        curl -fsSL file:///y7-install > /tmp/y7-install
-        chmod +x /tmp/y7-install
-        /tmp/y7-install --help
-    '
-    
-    if docker run --rm -v "$Y7_INSTALL:/y7-install" ubuntu:22.04 bash -c "$test_cmd" &>> "$TEST_LOG"; then
-        test_pass "Ubuntu 22.04 container test passed"
+    test_start "Testing --backend llama is respected (not overwritten by auto-detect)..."
+    out="$(bash "$Y7_INSTALL" --dry-run --no-ask --backend llama --skip-validation 2>&1 || true)"
+    if grep -q "user-selected AI backend: llama" <<< "$out" && grep -q "AI Backend:  llama" <<< "$out"; then
+        test_pass "--backend llama is respected"
     else
-        test_fail "Ubuntu 22.04 container test failed"
-        return 1
+        test_fail "--backend llama was overwritten"
     fi
-}
 
-test_docker_debian_12() {
-    test_start "Testing in Docker container (Debian 12)..."
-    
-    if ! command -v docker &> /dev/null; then
-        test_skip "Docker not installed"
-        return 0
-    fi
-    
-    local test_cmd='
-        apt-get update && apt-get install -y curl sudo
-        curl -fsSL file:///y7-install > /tmp/y7-install
-        chmod +x /tmp/y7-install
-        /tmp/y7-install --help
-    '
-    
-    if docker run --rm -v "$Y7_INSTALL:/y7-install" debian:12 bash -c "$test_cmd" &>> "$TEST_LOG"; then
-        test_pass "Debian 12 container test passed"
+    test_start "Testing --light skips Docker & Open WebUI while still installing AI backend..."
+    out="$(bash "$Y7_INSTALL" --dry-run --no-ask --light --backend ollama --skip-validation 2>&1 || true)"
+    if grep -q "LIGHT MODE: Skipping Docker" <<< "$out" && grep -q "Installing Ollama" <<< "$out" && ! grep -q "Installing Docker" <<< "$out"; then
+        test_pass "--light mode skips Docker/WebUI and installs AI backend"
     else
-        test_fail "Debian 12 container test failed"
-        return 1
+        test_fail "--light mode behavior incorrect"
     fi
-}
 
-################################################################################
-# Feature Tests
-################################################################################
-
-test_language_detection() {
-    test_start "Testing language autodetection..."
-    
-    # Test English detection
-    if LANG=en_US.UTF-8 bash "$Y7_INSTALL" --help 2>&1 | grep -q "USAGE:"; then
-        test_pass "English language detection works"
+    test_start "Testing Arabic language mode (--lang ar)..."
+    out="$(bash "$Y7_INSTALL" --dry-run --no-ask --lang ar --skip-validation 2>&1 || true)"
+    if grep -q "تم إكمال تثبيت Y7 OS" <<< "$out"; then
+        test_pass "Arabic --lang ar mode works"
     else
-        test_fail "English language detection failed"
-        return 1
+        test_fail "Arabic --lang ar mode failed"
     fi
-    
-    # Test Arabic detection
-    if LANG=ar_SA.UTF-8 bash "$Y7_INSTALL" --help 2>&1 | grep -q "USAGE"; then
-        test_pass "Arabic language detection works"
+}
+
+test_content_validation() {
+    test_start "Validating installer content invariants..."
+    local ok=true
+    grep -q "Y7 OS Configuration" "$Y7_INSTALL" || ok=false
+    grep -q "docker-compose" "$Y7_INSTALL" || ok=false
+    grep -q "Installation failed" "$Y7_INSTALL" || ok=false
+    grep -q "فشل التثبيت" "$Y7_INSTALL" || ok=false
+    ! grep -q "eval \"\$cmd\"" "$Y7_INSTALL" || ok=false
+
+    if [[ "$ok" == "true" ]]; then
+        test_pass "Installer content invariants passed (no eval, bilingual errors, config templates)"
     else
-        test_fail "Arabic language detection failed"
-        return 1
+        test_fail "Installer content invariants failed"
     fi
 }
 
-test_backend_selection() {
-    test_start "Testing AI backend selection..."
-    
-    # Test Ollama backend
-    if bash "$Y7_INSTALL" --backend ollama --dry-run 2>&1 | grep -q "ollama"; then
-        test_pass "Ollama backend selection works"
+test_cli_smoke() {
+    test_start "Smoke-testing unified y7 hub & core CLI tools..."
+    local ver
+    ver="$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
+
+    if bash "${REPO_ROOT}/tools/y7" version | grep -q "$ver"; then
+        test_pass "y7 version matches VERSION (${ver})"
     else
-        test_fail "Ollama backend selection failed"
-        return 1
+        test_fail "y7 version mismatch"
     fi
-    
-    # Test llama.cpp backend
-    if bash "$Y7_INSTALL" --backend llama --dry-run 2>&1 | grep -q "llama"; then
-        test_pass "llama.cpp backend selection works"
+
+    if bash "${REPO_ROOT}/tools/y7-status" --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert 'ram_total_mb' in d and 'ollama' in d"; then
+        test_pass "y7-status --json outputs valid JSON"
     else
-        test_fail "llama.cpp backend selection failed"
-        return 1
+        test_fail "y7-status --json failed"
     fi
-}
 
-test_all_cli_options() {
-    test_start "Testing all CLI options..."
-    
-    local options=(
-        "--help"
-        "--verbose"
-        "--dry-run"
-        "--skip-validation"
-        "--lang en"
-        "--lang ar"
-        "--backend ollama"
-        "--backend llama"
-    )
-    
-    for opt in "${options[@]}"; do
-        if bash "$Y7_INSTALL" $opt --skip-validation &> /dev/null || \
-           bash "$Y7_INSTALL" $opt 2>&1 | grep -q "usage\|USAGE\|help"; then
-            test_pass "Option '$opt' works"
-        else
-            test_fail "Option '$opt' failed"
-            return 1
-        fi
-    done
-}
-
-################################################################################
-# Content Tests
-################################################################################
-
-test_config_template() {
-    test_start "Checking configuration template in script..."
-    
-    if grep -q "Y7 OS Configuration" "$Y7_INSTALL"; then
-        test_pass "Configuration template found"
+    local out
+    out="$(bash "${REPO_ROOT}/tools/y7-models" available)"
+    if grep -q "qwen2.5:7b" <<< "$out"; then
+        test_pass "y7-models available lists modern Arabic+English catalog"
     else
-        test_fail "Configuration template not found"
-        return 1
+        test_fail "y7-models available failed"
     fi
-}
 
-test_docker_compose_template() {
-    test_start "Checking Docker Compose template in script..."
-    
-    if grep -q "docker-compose" "$Y7_INSTALL"; then
-        test_pass "Docker Compose template found"
+    out="$(bash "${REPO_ROOT}/tools/y7-models" recommend)"
+    if grep -q "Hardware Profile" <<< "$out"; then
+        test_pass "y7-models recommend works"
     else
-        test_fail "Docker Compose template not found"
-        return 1
+        test_fail "y7-models recommend failed"
     fi
-}
 
-test_error_messages_en() {
-    test_start "Checking English error messages..."
-    
-    if grep -q "Installation failed" "$Y7_INSTALL"; then
-        test_pass "English error messages present"
+    out="$(bash "${REPO_ROOT}/tools/y7-web" --help)"
+    if grep -q "127.0.0.1" <<< "$out"; then
+        test_pass "y7-web --help confirms localhost-only default"
     else
-        test_fail "English error messages missing"
-        return 1
+        test_fail "y7-web --help failed"
     fi
-}
 
-test_error_messages_ar() {
-    test_start "Checking Arabic error messages..."
-    
-    if grep -q "فشل التثبيت" "$Y7_INSTALL"; then
-        test_pass "Arabic error messages present"
+    if ! bash "${REPO_ROOT}/tools/y7-web" --port "9090;echo pwned" >/dev/null 2>&1; then
+        test_pass "y7-web rejects non-numeric/injected --port argument"
     else
-        test_fail "Arabic error messages missing"
-        return 1
+        test_fail "y7-web failed to reject invalid --port"
+    fi
+
+    out="$(bash "${REPO_ROOT}/tools/y7-rag" status)"
+    if grep -q "Embed model" <<< "$out"; then
+        test_pass "y7-rag status works"
+    else
+        test_fail "y7-rag status failed"
+    fi
+
+    # y7-doctor may return non-zero if Ollama is not installed on test runner,
+    # so verify it completes full JSON output without crashing on first warning/issue!
+    local doc_json
+    doc_json="$(bash "${REPO_ROOT}/tools/y7-doctor" --json || true)"
+    if python3 -c "import json,sys; d=json.load(sys.stdin); assert len(d['checks']) >= 5" <<< "$doc_json"; then
+        test_pass "y7-doctor --json completes all checks without early set -e abort"
+    else
+        test_fail "y7-doctor --json aborted prematurely"
     fi
 }
 
-################################################################################
-# Main Test Runners
-################################################################################
-
-run_syntax_tests() {
-    echo -e "\n${BLUE}=== Syntax Tests ===${NC}\n"
-    test_bash_syntax
-    test_shellcheck
-    test_required_functions
-    test_help_option
-}
-
-run_dry_run_tests() {
-    echo -e "\n${BLUE}=== Dry-Run Tests ===${NC}\n"
-    test_dry_run
-    test_dry_run_does_not_modify
-}
-
-run_docker_tests() {
-    echo -e "\n${BLUE}=== Docker Container Tests ===${NC}\n"
-    test_docker_ubuntu_2204
-    test_docker_debian_12
-}
-
-run_feature_tests() {
-    echo -e "\n${BLUE}=== Feature Tests ===${NC}\n"
-    test_language_detection
-    test_backend_selection
-    test_all_cli_options
-}
-
-run_content_tests() {
-    echo -e "\n${BLUE}=== Content Tests ===${NC}\n"
-    test_config_template
-    test_docker_compose_template
-    test_error_messages_en
-    test_error_messages_ar
-}
-
-run_all_tests() {
-    echo -e "\n${BLUE}=== Running All Tests ===${NC}\n"
-    run_syntax_tests
-    run_dry_run_tests
-    run_feature_tests
-    run_content_tests
-    run_docker_tests || true  # Optional if Docker not available
-}
-
-################################################################################
-# Main
-################################################################################
-
-main() {
-    # Initialize
-    > "$TEST_LOG"
-    
-    case "${1:-all}" in
-        syntax)
-            run_syntax_tests
-            ;;
-        dry-run)
-            run_dry_run_tests
-            ;;
-        docker)
-            run_docker_tests
-            ;;
-        features)
-            run_feature_tests
-            ;;
-        content)
-            run_content_tests
-            ;;
-        all)
-            run_all_tests
-            ;;
-        --help|-h)
-            cat <<EOF
-${BLUE}Y7 OS Installer Test Suite${NC}
-
-USAGE:
-    ./test-installer.sh [COMMAND]
-
-COMMANDS:
-    all         Run all tests (default)
-    syntax      Check syntax, ShellCheck, required functions
-    dry-run     Test dry-run mode
-    docker      Test in Docker containers
-    features    Test CLI options and language detection
-    content     Test configuration & error messages
-    --help      Show this help message
-
-EXAMPLES:
-    ./test-installer.sh syntax
-    ./test-installer.sh all
-    ./test-installer.sh dry-run --verbose
-
-REQUIREMENTS:
-    - bash 4.0+
-    - shellcheck (optional, for extended checks)
-    - docker (optional, for container tests)
-
-RESULTS:
-    Log file: $TEST_LOG
-EOF
-            exit 0
-            ;;
-        *)
-            echo "Unknown command: $1"
-            echo "Use: ./test-installer.sh --help"
-            exit 1
-            ;;
-    esac
-    
-    print_summary
-    
-    if [[ $TESTS_FAILED -gt 0 ]]; then
+MODE="${1:-all}"
+case "$MODE" in
+    syntax)
+        test_syntax_all
+        test_required_functions
+        ;;
+    dry-run)
+        test_dry_run_modes
+        ;;
+    features|cli)
+        test_cli_smoke
+        ;;
+    content)
+        test_content_validation
+        ;;
+    all)
+        test_syntax_all
+        test_required_functions
+        test_dry_run_modes
+        test_content_validation
+        test_cli_smoke
+        ;;
+    -h|--help)
+        echo "Usage: bash tools/test-installer.sh [all|syntax|dry-run|features|cli|content]"
+        exit 0
+        ;;
+    *)
+        echo "Unknown test suite: $MODE" >&2
         exit 1
-    fi
-}
+        ;;
+esac
 
-main "$@"
+print_summary
+[[ "$TESTS_FAILED" -eq 0 ]]

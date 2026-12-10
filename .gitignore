@@ -12,15 +12,24 @@ Thumbs.db
 /tmp/
 /temp/
 
-# Build artifacts
+# Build artifacts & release binaries (publish via GitHub Releases, not Git)
 *.o
 *.so
 *.a
 *.dylib
 *.exe
 *.dll
+*.deb
+*.rpm
+*.dmg
+*.iso
+*.iso.sha256
+__pycache__/
+*.pyc
+.pytest_cache/
 dist/
 build/
+iso/archive/
 
 # Y7 runtime (user-created content, not tracked)
 /opt/y7/

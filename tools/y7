@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────
+#  y7 — Unified Y7 OS Command Line Hub
+#  Dispatches subcommands to y7-* tools with bilingual support
+#  github.com/yahyasaqban-lab/y7os  |  MIT License
+# ─────────────────────────────────────────────────────────────
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/../lib/y7-common.sh" ]]; then
+  # shellcheck source=../lib/y7-common.sh
+  source "${SCRIPT_DIR}/../lib/y7-common.sh"
+elif [[ -f "/usr/local/lib/y7os/lib/y7-common.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "/usr/local/lib/y7os/lib/y7-common.sh"
+fi
+
+VERSION="${Y7_VERSION:-0.4.0}"
+
+show_help() {
+  if [[ "${Y7_LANG:-en}" == "ar" ]]; then
+    cat << EOF
+${Y7_BOLD:-}y7 — واجهة سطر الأوامر الموحدة لـ Y7 OS (v${VERSION})${Y7_NC:-}
+
+الاستخدام:
+  y7 <أمر> [خيارات]
+
+الأوامر الأساسية:
+  ai          محادثة ذكاء اصطناعي (تختار النموذج تلقائياً حسب الذاكرة)
+  models      إدارة النماذج (عرض، تحميل، توصية، حذف)
+  status      لوحة حالة النظام والموارد والخدمات
+  doctor      تشخيص صحة النظام واكتشاف المشاكل
+  web         تشغيل لوحة التحكم عبر المتصفح (http://127.0.0.1:9090)
+  rag         البحث الدلالي في مستنداتك (RAG)
+  serve       إدارة خادم API و Open WebUI
+  code        مساعد البرمجة ومراجعة الأكواد
+  agents      إدارة الوكلاء الذكيين (Zeus, Uta, Orphanim, Dragon)
+  bench       قياس سرعة الاستدلال على جهازك
+  backup      نسخ احتياطي للنماذج والإعدادات
+  voice       أوامر صوتية محلية
+  lang        تبديل اللغة (en / ar)
+  update      تحديث أدوات Y7 والنماذج والنظام
+  logs        عرض سجل التثبيت
+  version     عرض الإصدار
+
+أمثلة:
+  y7 status
+  y7 ai "اشرح أساسيات لينكس"
+  y7 models recommend
+  y7 doctor
+EOF
+  else
+    cat << EOF
+${Y7_BOLD:-}y7 — Unified Y7 OS Command Line Hub (v${VERSION})${Y7_NC:-}
+
+Usage:
+  y7 <command> [args...]
+
+Commands:
+  ai          Interactive or one-shot AI chat (auto-picks best model)
+  models      Manage local AI models (list, download, recommend, delete)
+  status      System resource & AI service dashboard
+  doctor      Diagnose system health & common issues
+  web         Start local web control center (http://127.0.0.1:9090)
+  rag         Local Retrieval-Augmented Generation over your docs
+  serve       Manage API server & Open WebUI container
+  code        Code review, generation, and explanation
+  agents      Manage AI agents (Zeus, Uta, Orphanim, Dragon)
+  bench       Benchmark local LLM tokens/sec on your hardware
+  backup      Backup models, configs, and user data
+  voice       Local voice command interface
+  lang        Switch interface language (en / ar)
+  update      Update Y7 tools, Ollama, models, and OS packages
+  logs        View Y7 installation log
+  version     Show Y7 OS version
+
+Examples:
+  y7 status
+  y7 ai "explain systemd timers"
+  y7 models recommend
+  y7 doctor --json
+EOF
+  fi
+}
+
+find_tool() {
+  local tool="$1"
+  if [[ -x "${SCRIPT_DIR}/${tool}" ]]; then
+    echo "${SCRIPT_DIR}/${tool}"
+  elif command -v "$tool" >/dev/null 2>&1; then
+    command -v "$tool"
+  else
+    return 1
+  fi
+}
+
+cmd="${1:-help}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+case "$cmd" in
+  -h|--help|help)
+    show_help
+    ;;
+  -v|--version|version)
+    echo "Y7 OS v${VERSION}"
+    ;;
+  logs)
+    if [[ -r /var/log/y7-install.log ]]; then
+      tail -n 100 -f /var/log/y7-install.log
+    else
+      echo "No installation log found at /var/log/y7-install.log" >&2
+      exit 1
+    fi
+    ;;
+  ai|models|status|doctor|web|rag|serve|code|agents|bench|backup|backup-drive|voice|update|lang|driver|antigravity|install|install-devops|install-anolisa)
+    tool_path=""
+    if tool_path="$(find_tool "y7-${cmd}")"; then
+      exec "$tool_path" "$@"
+    else
+      echo "Tool 'y7-${cmd}' is not installed." >&2
+      exit 127
+    fi
+    ;;
+  *)
+    echo "Unknown command: $cmd" >&2
+    echo "Run 'y7 --help' for available commands." >&2
+    exit 1
+    ;;
+esac

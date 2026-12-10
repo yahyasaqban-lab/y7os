@@ -147,17 +147,21 @@ install_zeus() {
 
     deactivate
 
-    # Create launcher script
-    cat > /usr/local/bin/zeus << 'LAUNCHER'
-#!/bin/bash
-ZEUS_DIR="$HOME/.y7os/agents/0xzeus"
+    # Create user-local launcher script (multi-user safe, no root required)
+    local bin_dir="${Y7_USER_BIN:-$HOME/.local/bin}"
+    mkdir -p "$bin_dir"
+    cat > "${bin_dir}/zeus" << 'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+ZEUS_DIR="${Y7_AGENTS_DIR:-$HOME/.y7os/agents}/0xzeus"
 cd "$ZEUS_DIR"
+# shellcheck disable=SC1091
 source venv/bin/activate
-python3 zeus "$@"
+exec python3 zeus "$@"
 LAUNCHER
-    chmod +x /usr/local/bin/zeus 2>/dev/null || sudo chmod +x /usr/local/bin/zeus
+    chmod 0755 "${bin_dir}/zeus"
 
-    msg "Zeus installed! Run: zeus chat \"Hello\""
+    msg "Zeus installed at ${bin_dir}/zeus! Run: zeus chat \"Hello\""
 }
 
 install_uta() {
@@ -166,18 +170,19 @@ install_uta() {
     mkdir -p "$AGENTS_DIR/uta"
     cd "$AGENTS_DIR/uta"
 
-    # Download single file
     curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/uta/main/uta.py -o uta.py
 
-    # Create launcher script
-    cat > /usr/local/bin/uta << 'LAUNCHER'
-#!/bin/bash
-UTA_DIR="$HOME/.y7os/agents/uta"
-python3 "$UTA_DIR/uta.py" "$@"
+    local bin_dir="${Y7_USER_BIN:-$HOME/.local/bin}"
+    mkdir -p "$bin_dir"
+    cat > "${bin_dir}/uta" << 'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+UTA_DIR="${Y7_AGENTS_DIR:-$HOME/.y7os/agents}/uta"
+exec python3 "$UTA_DIR/uta.py" "$@"
 LAUNCHER
-    chmod +x /usr/local/bin/uta 2>/dev/null || sudo chmod +x /usr/local/bin/uta
+    chmod 0755 "${bin_dir}/uta"
 
-    msg "Uta installed! Run: uta \"Create a Python script\""
+    msg "Uta installed at ${bin_dir}/uta! Run: uta \"Create a Python script\""
 }
 
 install_orphanim() {
@@ -186,42 +191,41 @@ install_orphanim() {
     mkdir -p "$AGENTS_DIR/orphanim"
     cd "$AGENTS_DIR/orphanim"
 
-    # Download single file
     curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/orphanim/main/orphanim.py -o orphanim.py
 
-    # Create launcher script
-    cat > /usr/local/bin/orphanim << 'LAUNCHER'
-#!/bin/bash
-ORPHANIM_DIR="$HOME/.y7os/agents/orphanim"
-python3 "$ORPHANIM_DIR/orphanim.py" "$@"
+    local bin_dir="${Y7_USER_BIN:-$HOME/.local/bin}"
+    mkdir -p "$bin_dir"
+    cat > "${bin_dir}/orphanim" << 'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+ORPHANIM_DIR="${Y7_AGENTS_DIR:-$HOME/.y7os/agents}/orphanim"
+exec python3 "$ORPHANIM_DIR/orphanim.py" "$@"
 LAUNCHER
-    chmod +x /usr/local/bin/orphanim 2>/dev/null || sudo chmod +x /usr/local/bin/orphanim
+    chmod 0755 "${bin_dir}/orphanim"
 
-    msg "Orphanim installed! Run: orphanim \"Analyze binary for vulnerabilities\""
+    msg "Orphanim installed at ${bin_dir}/orphanim!"
 }
 
 install_dragon() {
     msg "Installing Dragon Agent..."
 
-    mkdir -p "$AGENTS_DIR/dragon"
+    mkdir -p "$AGENTS_DIR/dragon/config"
     cd "$AGENTS_DIR/dragon"
 
-    # Download files
     curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/dragon-agent/main/dragon_agent.py -o dragon_agent.py
     curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/dragon-agent/main/dragon_agent_singlefile.py -o dragon_agent_singlefile.py 2>/dev/null || true
 
-    # Create config directory
-    mkdir -p config
-
-    # Create launcher script
-    cat > /usr/local/bin/dragon << 'LAUNCHER'
-#!/bin/bash
-DRAGON_DIR="$HOME/.y7os/agents/dragon"
-python3 "$DRAGON_DIR/dragon_agent.py" "$@"
+    local bin_dir="${Y7_USER_BIN:-$HOME/.local/bin}"
+    mkdir -p "$bin_dir"
+    cat > "${bin_dir}/dragon" << 'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+DRAGON_DIR="${Y7_AGENTS_DIR:-$HOME/.y7os/agents}/dragon"
+exec python3 "$DRAGON_DIR/dragon_agent.py" "$@"
 LAUNCHER
-    chmod +x /usr/local/bin/dragon 2>/dev/null || sudo chmod +x /usr/local/bin/dragon
+    chmod 0755 "${bin_dir}/dragon"
 
-    msg "Dragon Agent installed! Run: dragon \"Research and create a report\""
+    msg "Dragon Agent installed at ${bin_dir}/dragon!"
 }
 
 install_agent() {

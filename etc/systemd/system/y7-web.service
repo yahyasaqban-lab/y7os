@@ -1,11 +1,32 @@
 [Unit]
-Description=Y7 OS Web Dashboard
-After=network.target ollama.service
+Description=Y7 OS Local Web Control Center
+Documentation=https://github.com/yahyasaqban-lab/y7os
+After=network-online.target ollama.service
 Wants=ollama.service
+
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/y7-web --port 9090
+DynamicUser=yes
+ExecStart=/usr/local/bin/y7-web --host 127.0.0.1 --port 9090
 Restart=on-failure
 RestartSec=5
+
+# Sandboxing & Least Privilege
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+CapabilityBoundingSet=
+
 [Install]
 WantedBy=multi-user.target
