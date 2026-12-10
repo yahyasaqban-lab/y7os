@@ -30,68 +30,68 @@
 
 ---
 
-## ⚡ Quick Install (New! v0.1.0)
+## ⚡ Quick Install (v0.4.0)
 
-**Turn any Linux machine into an AI workstation in one command:**
+**Turn any Linux machine into a private AI workstation in one command:**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yahyasaqban-lab/y7os/main/tools/y7-install | sudo bash
 ```
 
-Or download and run locally:
+Or build/install locally (including `.deb` packaging):
 ```bash
-wget https://raw.githubusercontent.com/yahyasaqban-lab/y7os/main/tools/y7-install
-chmod +x y7-install
-sudo ./y7-install
+git clone https://github.com/yahyasaqban-lab/y7os.git
+cd y7os
+sudo make install      # Install CLI tools, libs & locales
+make deb               # Optional: build dist/y7os-tools_0.4.0_all.deb
 ```
 
 ### What the installer does:
-- ✅ Auto-detects your hardware (RAM, CPU, GPU, device type)
-- ✅ Picks the best AI backend — **Ollama** (8GB+) or **llama.cpp** (4-8GB)
-- ✅ Installs Python, Docker, Open WebUI
-- ✅ Sets up Y7 CLI tools
-- ✅ Enables ZRAM compression for low-resource devices
-- ✅ All in English **or Arabic** — auto-detects your language
+- ✅ Auto-detects hardware (RAM, CPU, GPU VRAM, architecture, OS)
+- ✅ Picks the best AI backend — **Ollama** (6GB+ RAM) or **llama.cpp** via CMake + `llama-server` (<6GB / Raspberry Pi)
+- ✅ Installs isolated Python venv (PEP 668 compliant), Docker (official Debian/Ubuntu/DNF repos), and Open WebUI (`http://127.0.0.1:3000`)
+- ✅ Sets up the unified `y7` CLI hub, hardened `y7-web` Control Center (`http://127.0.0.1:9090`), and shared `lib/y7-common.sh`
+- ✅ Configures persistent `zstd` ZRAM via `systemd-zram-generator` for low-RAM devices
+- ✅ Native **Arabic & English** support — auto-detects system language or `--lang ar`
 
 ### Options
 ```bash
-sudo ./y7-install --lang ar              # Force Arabic
-sudo ./y7-install --backend llama         # Force llama.cpp
-sudo ./y7-install --dry-run --verbose     # Simulate first
-sudo ./y7-install --skip-validation       # Skip post-install checks
+sudo ./tools/y7-install --lang ar              # Force Arabic
+sudo ./tools/y7-install --light                # Minimal: AI backend + CLI tools (no Docker/WebUI)
+sudo ./tools/y7-install --backend llama        # Force llama.cpp + llama-server
+./tools/y7-install --dry-run --verbose         # Simulate safely (no root required)
+sudo ./tools/y7-install --no-ask               # Headless install
 ```
 
-**Compatible with:** Ubuntu 20.04+, Debian 11+, CentOS 8+, Raspberry Pi OS
-**Minimum:** 4GB RAM, 20GB storage
+**Compatible with:** Debian 11+, Ubuntu 20.04/22.04/24.04, Raspberry Pi OS, Rocky/Fedora/RHEL 9+
+**Minimum:** 4GB RAM, 8GB storage (`--light`) or 20GB (full stack)
 
 > 📖 Full installer docs: [docs/INSTALLING.md](docs/INSTALLING.md)
-> 🧪 Test suite: [tools/test-installer.sh](tools/test-installer.sh)
+> 🧪 Test suite: `make test` ([tools/test-installer.sh](tools/test-installer.sh) + [tests/test_y7_web.py](tests/test_y7_web.py))
 > 🔧 CI/CD: [.github/workflows/test-installer.yml](.github/workflows/test-installer.yml)
-
----
 
 ---
 
 ## What is Y7 OS?
 
-Y7 OS is a **Linux distribution built for local AI**. It turns any computer — even old laptops with 4GB RAM — into a private AI workstation. No cloud. No subscriptions. No data leaving your device.
+Y7 OS is a **Linux distribution and AI stack built for local AI**. It turns any computer — even older laptops or Raspberry Pis with 4GB RAM — into a private AI workstation. No cloud. No subscriptions. No data leaving your device.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  Y7 OS v0.3.0                                               │
+│  Y7 OS v0.4.0                                               │
 │                                                             │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐         │
-│  │   Ollama    │  │  Open WebUI │  │   Docker    │         │
-│  │  (LLMs)     │  │  (Chat UI)  │  │ (Containers)│         │
-│  └─────────────┘  └─────────────┘  └─────────────┘         │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌───────────┐ │
+│  │ Ollama/llama.cpp │  │   Open WebUI     │  │  y7-web   │ │
+│  │ (127.0.0.1:11434)│  │ (127.0.0.1:3000) │  │ (9090 RTL)│ │
+│  └──────────────────┘  └──────────────────┘  └───────────┘ │
 │                                                             │
-│  ┌─────────────────────────────────────────────────┐       │
-│  │  y7-ai │ y7-models │ y7-status │ y7-gpu │ y7-persist   │
-│  └─────────────────────────────────────────────────┘       │
+│  ┌────────────────────────────────────────────────────────┐ │
+│  │ y7 (hub) │ y7-ai │ y7-models │ y7-rag │ y7-doctor ...  │ │
+│  └────────────────────────────────────────────────────────┘ │
 │                                                             │
-│  ┌─────────────────────────────────────────────────┐       │
-│  │       Debian Bookworm (AMD64 + ARM64)           │       │
-│  └─────────────────────────────────────────────────┘       │
+│  ┌────────────────────────────────────────────────────────┐ │
+│  │  Debian Bookworm / Ubuntu / RPi OS / Rocky (AMD64+ARM) │ │
+│  └────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -99,7 +99,7 @@ Y7 OS is a **Linux distribution built for local AI**. It turns any computer — 
 
 ## Download
 
-### Latest Release: v0.3.0
+### Latest Release: v0.4.0 (ISO v0.3.0 available on Releases)
 
 | Architecture | Download | Size | Use Case |
 |--------------|----------|------|----------|
@@ -108,11 +108,12 @@ Y7 OS is a **Linux distribution built for local AI**. It turns any computer — 
 
 **Checksums:** [AMD64](https://github.com/yahyasaqban-lab/y7os/releases/download/v0.3.0/y7os-0.3.0-amd64.iso.sha256) | [ARM64](https://github.com/yahyasaqban-lab/y7os/releases/download/v0.3.0/y7os-0.3.0-arm64.iso.sha256)
 
-### What's New in v0.3.0
-- **ARM64 support** — Raspberry Pi 4/5, Apple Silicon (via UTM)
-- **NVIDIA GPU detection** — `y7-gpu detect` and driver installation
-- **Persistence mode** — Save data across reboots with `y7-persist`
-- **TinyLlama bundled** — Works offline immediately!
+### What's New in v0.4.0
+- **Unified `y7` CLI Hub + Shared Library** (`lib/y7-common.sh`, `locales/{en,ar}.sh`)
+- **Hardened `y7-web` Control Center** — localhost-only, CSP nonces, CSRF protection, live ZRAM/RAM/model management, Arabic RTL toggle
+- **Upgraded `y7-rag`** — isolated venv, real Ollama embeddings (`nomic-embed-text` / `bge-m3`), sentence-aware overlapping chunking, and interactive cited `chat`
+- **Modern Bilingual Model Catalog** — `qwen2.5`, `qwen3`, `gemma3`, `phi4-mini`, `llama3.2`, `deepseek-r1`
+- **Debian `.deb` Packaging** — `make deb` builds `y7os-tools_0.4.0_all.deb`
 
 ### Flash to USB
 
@@ -128,43 +129,45 @@ sudo dd if=y7os-0.3.0-amd64.iso of=/dev/sdX bs=4M status=progress
 ## Features
 
 ### Pre-installed AI Stack
-- **Ollama** — Local LLM inference (auto-selected for 8GB+ RAM)
-- **llama.cpp** — Lightweight alternative (auto-selected for 4-8GB)
-- **Open WebUI** — ChatGPT-like interface at localhost:3000
-- **Docker** — For Open WebUI and extensibility
+- **Ollama** — Local LLM inference (auto-selected for 6GB+ RAM)
+- **llama.cpp (`llama-cli` + `llama-server`)** — Lightweight CMake backend (auto-selected for <6GB / Raspberry Pi)
+- **Open WebUI** — ChatGPT-like interface at `http://127.0.0.1:3000`
+- **Y7 Control Center (`y7-web`)** — Hardened bilingual RTL dashboard at `http://127.0.0.1:9090`
 
 ### Optimized for Low Resources
-- Auto-detects RAM, CPU, GPU; picks smallest working model
-- ZRAM compression enabled on devices with <8GB RAM
-- Light mode: `--light` flag installs only Ollama + CLI tools
-- Works on 4GB RAM machines, Raspberry Pi, old laptops
+- Auto-detects free RAM, GPU VRAM, CPU cores, and architecture
+- Persistent `zstd` ZRAM compression via `systemd-zram-generator` for `<8GB` RAM devices
+- Light mode (`--light`) skips Docker & Open WebUI while installing your AI backend + CLI suite
 
-### Privacy First
-- Everything runs locally — no data leaves your machine
+### Privacy & Security First
+- Everything runs locally — all web services bind to `127.0.0.1` by default
 - No accounts, no subscriptions, no telemetry
-- All models are open-source quantized variants
+- Hardened systemd units (`DynamicUser`, `ProtectSystem=strict`), CSRF & CSP nonces on `y7-web`
 
 ### Arabic + English Native
-- Auto-detects system language
-- All tools respond bilingually
-- Full Arabic install: `sudo ./y7-install --lang ar`
+- Auto-detects system language or switch permanently with `y7 lang ar` / `y7 lang en`
+- Arabic-first model recommendations (`qwen2.5`, `qwen3`, `bge-m3`)
+- Full RTL support in `y7-web`
 
-## CLI Tools (v0.2.0)
+## CLI Tools (v0.4.0)
 
 | Tool | Description |
 |------|-------------|
-| `y7-ai` | AI chat launcher, auto-picks best model for your RAM |
-| `y7-code` | Code review, generation, translation across 6 languages |
-| `y7-models` | Model manager (list, download, remove, info) |
-| `y7-agents` | Autonomous AI agents for multi-step tasks |
-| `y7-rag` | RAG pipeline (ingest docs, query with context) |
-| `y7-voice` | Voice command interface for the AI |
-| `y7-serve` | REST API server for all Y7 tools |
-| `y7-web` | Web dashboard at localhost:9090 |
+| `y7` | Unified hub (`y7 ai`, `y7 models`, `y7 rag`, `y7 doctor`, `y7 web`, `y7 status`, `y7 lang`) |
+| `y7-ai` | AI chat launcher (Ollama + llama.cpp), auto-picks best model for RAM/VRAM |
+| `y7-models` | Bilingual model manager (`list`, `available`, `recommend`, `download`, `delete`, `search`) |
+| `y7-rag` | Local RAG pipeline with isolated venv, Ollama embeddings, and cited `chat` |
+| `y7-web` | Hardened local web control center with Arabic RTL toggle (`127.0.0.1:9090`) |
+| `y7-serve` | Ollama API & Open WebUI container manager (`127.0.0.1:3000`) |
+| `y7-status` | Real-time terminal resource & service dashboard (`--json` supported) |
+| `y7-doctor` | System health diagnostics (`--json` supported) |
+| `y7-lang` | Switch persistent Arabic / English interface language |
+| `y7-code` | Code review, generation, and explanation |
+| `y7-agents` | Manage local AI agents (`zeus`, `uta`, `orphanim`, `dragon`) in `~/.local/bin` |
+| `y7-bench` | Local LLM inference benchmark |
 | `y7-backup` | Backup models, configs, and user data |
-| `y7-status` | Real-time terminal dashboard |
-| `y7-doctor` | Diagnose and fix common issues |
-| `y7-update` | Self-update tools from GitHub |
+| `y7-voice` | Local voice command interface |
+| `y7-update` | Verified atomic updater (`--ref` tag support) |
 
 ---
 

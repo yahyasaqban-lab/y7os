@@ -1,196 +1,172 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────
 #  y7-ai — Y7 OS Intelligent AI Launcher
-#  Detects RAM, picks best model, launches Ollama
-#  github.com/yahyasaqban-lab/y7os
-#  MIT License
+#  Detects RAM/VRAM, picks best Arabic/English model, supports Ollama & llama.cpp
+#  github.com/yahyasaqban-lab/y7os  |  MIT License
 # ─────────────────────────────────────────────────────────────
 
-set -e
+set -euo pipefail
 
-# ── Colors ────────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-BLUE='\033[0;34m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/../lib/y7-common.sh" ]]; then
+  # shellcheck source=../lib/y7-common.sh
+  source "${SCRIPT_DIR}/../lib/y7-common.sh"
+elif [[ -f "/usr/local/lib/y7os/lib/y7-common.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "/usr/local/lib/y7os/lib/y7-common.sh"
+fi
 
-# ── Helpers ───────────────────────────────────────────────────
-log_info() { echo -e "${CYAN}[Y7]${NC} $1" >&2; }
-log_ok()   { echo -e "${GREEN}[Y7]${NC} $1" >&2; }
-log_err()  { echo -e "${RED}[Y7]${NC} $1" >&2; }
+Y7_MODELS_DIR="${Y7_MODELS_DIR:-/opt/y7/models}"
 
-get_free_ram_mb() { free -m | awk '/^Mem:/{print $7}'; }
-
-pick_model() {
-  local ram=$(get_free_ram_mb)
-  if   [ $ram -gt 12000 ]; then echo "mistral:7b-q4_k_m"
-  elif [ $ram -gt 5000  ]; then echo "phi3:mini"
-  elif [ $ram -gt 3000  ]; then echo "gemma:2b"
-  else                          echo "tinyllama"
-  fi
-}
-
-ensure_ollama() {
-  if ! command -v ollama &>/dev/null; then
-    log_err "Ollama not installed. Run: curl -fsSL https://ollama.ai/install.sh | sh"
-    exit 1
-  fi
-  if ! curl -s --max-time 2 http://localhost:11434 &>/dev/null; then
-    log_info "Starting Ollama..."
-    ollama serve &>/dev/null &
-    local waited=0
-    while ! curl -s --max-time 1 http://localhost:11434 &>/dev/null; do
-      sleep 1; waited=$((waited+1))
-      [ $waited -gt 10 ] && { log_err "Ollama failed to start"; exit 1; }
-    done
-  fi
-}
-
-# ── Help ──────────────────────────────────────────────────────
 show_help() {
-  # Check if system is set to Arabic
-  if [[ "${LANG:-}" == ar* ]] || [[ "${LC_ALL:-}" == ar* ]]; then
-    show_help_ar
+  if [[ "${Y7_LANG:-en}" == "ar" ]]; then
+    cat << EOF
+
+  ${Y7_BOLD:-}y7-ai — مُشغّل الذكاء الاصطناعي لـ Y7 OS (v${Y7_VERSION:-0.4.0})${Y7_NC:-}
+
+  الاستخدام:
+    y7-ai                        محادثة تفاعلية (يختار النموذج تلقائياً)
+    y7-ai "سؤالك"                سؤال واحد مع إجابة فورية
+    cat file.py | y7-ai "راجع"   تحليل نص عبر الأنبوب (pipe)
+
+  الخيارات:
+    -m, --model <اسم>            تحديد النموذج (مثل: qwen, qwen3b, phi4, llama3, gemma3)
+    --backend ollama|llama       اختيار المحرك (افتراضي: تلقائي)
+    --lang en|ar                 تحديد اللغة (العربية تضيف موجه نظام عربي)
+    -h, --help                   عرض هذه المساعدة
+
+EOF
   else
-    show_help_en
+    cat << EOF
+
+  ${Y7_BOLD:-}y7-ai — Y7 OS Intelligent AI Launcher (v${Y7_VERSION:-0.4.0})${Y7_NC:-}
+
+  Usage:
+    y7-ai                        Interactive chat (auto-picks best model for RAM/VRAM)
+    y7-ai "your prompt"          Single prompt, print response
+    cat code.py | y7-ai "review" Pipe context into prompt
+
+  Options:
+    -m, --model <name>           Model short name or Ollama tag (qwen, qwen3b, phi4, gemma3, llama3)
+    --backend ollama|llama       Select inference backend (default: auto)
+    --lang en|ar                 Set interface & system prompt language
+    -h, --help                   Show this help
+
+EOF
   fi
 }
 
-show_help_ar() {
-  echo ""
-  echo -e "${BOLD}  y7-ai — مُشغّل الذكاء الاصطناعي${NC}"
-  echo -e "  ${CYAN}github.com/yahyasaqban-lab/y7os${NC}"
-  echo ""
-  echo -e "  ${BOLD}الاستخدام:${NC}"
-  echo -e "    ${CYAN}y7-ai${NC}                     محادثة تفاعلية (يختار النموذج تلقائياً)"
-  echo -e "    ${CYAN}y7-ai \"سؤالك\"${NC}            سؤال واحد، يطبع الإجابة"
-  echo -e "    ${CYAN}y7-ai --model phi3${NC}        استخدام نموذج محدد"
-  echo ""
-  echo -e "  ${BOLD}الخيارات:${NC}"
-  echo -e "    ${CYAN}--model <اسم>${NC}    استخدام نموذج محدد (مثل: phi3, mistral, qwen)"
-  echo -e "    ${CYAN}--lang ar${NC}         استخدام العربية"
-  echo -e "    ${CYAN}--help${NC}            عرض المساعدة"
-  echo ""
-  echo -e "  ${BOLD}أمثلة:${NC}"
-  echo -e "    y7-ai \"ما هو لينكس؟\""
-  echo -e "    y7-ai --lang ar \"اشرح البرمجة\""
-  echo -e "    y7-ai --model qwen \"مرحباً\""
-  echo ""
-  echo -e "  ${BOLD}النماذج المدعومة للعربية:${NC}"
-  echo -e "    ${GREEN}qwen2${NC}     — الأفضل للعربية (7GB RAM)"
-  echo -e "    ${GREEN}llama3${NC}    — جيد جداً (8GB RAM)"
-  echo -e "    ${GREEN}phi3${NC}      — جيد (4GB RAM)"
-  echo ""
-}
-
-show_help_en() {
-  echo ""
-  echo -e "${BOLD}  y7-ai — Y7 OS AI Launcher${NC}"
-  echo -e "  ${CYAN}github.com/yahyasaqban-lab/y7os${NC}"
-  echo ""
-  echo -e "  ${BOLD}Usage:${NC}"
-  echo -e "    ${CYAN}y7-ai${NC}                     Interactive chat (auto-picks model)"
-  echo -e "    ${CYAN}y7-ai \"your prompt\"${NC}       Single prompt, print response"
-  echo -e "    ${CYAN}echo \"prompt\" | y7-ai${NC}    Pipe input"
-  echo -e "    ${CYAN}y7-ai --model phi3${NC}        Use specific model"
-  echo ""
-  echo -e "  ${BOLD}Options:${NC}"
-  echo -e "    ${CYAN}--model <name>${NC}   Use specific model (e.g., phi3, mistral, tinyllama)"
-  echo -e "    ${CYAN}--lang ar${NC}        Use Arabic system prompt"
-  echo -e "    ${CYAN}--help${NC}           Show this help"
-  echo ""
-  echo -e "  ${BOLD}Examples:${NC}"
-  echo -e "    y7-ai \"explain bash loops\""
-  echo -e "    y7-ai --model mistral"
-  echo -e "    cat code.py | y7-ai \"review this code\""
-  echo -e "    y7-ai --lang ar \"ما هو لينكس؟\""
-  echo ""
-}
-
-# ── Parse Arguments ───────────────────────────────────────────
 MODEL=""
 PROMPT=""
-LANG_AR=false
+BACKEND="auto"
 PIPE_INPUT=""
+FORCE_AR=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --help|-h)
+    -h|--help)
       show_help
       exit 0
       ;;
-    --model|-m)
+    -m|--model)
+      [[ $# -ge 2 ]] || y7_die "--model requires a value" "يتطلب --model قيمة"
       MODEL="$2"
       shift 2
       ;;
+    --backend)
+      [[ $# -ge 2 ]] || y7_die "--backend requires ollama or llama" "يتطلب --backend قيمة"
+      BACKEND="$2"
+      shift 2
+      ;;
     --lang)
-      if [[ "$2" == "ar" ]]; then LANG_AR=true; fi
+      [[ $# -ge 2 ]] || y7_die "--lang requires en or ar" "يتطلب --lang قيمة"
+      Y7_LANG="$2"
+      [[ "$2" == "ar" ]] && FORCE_AR=true
       shift 2
       ;;
     *)
-      PROMPT="$1"
+      if [[ -z "$PROMPT" ]]; then
+        PROMPT="$1"
+      else
+        PROMPT="${PROMPT} $1"
+      fi
       shift
       ;;
   esac
 done
 
-# Check for piped input
-if [ ! -t 0 ]; then
-  PIPE_INPUT=$(cat)
+[[ "${Y7_LANG:-en}" == "ar" ]] && FORCE_AR=true
+
+if [[ ! -t 0 ]]; then
+  PIPE_INPUT="$(cat)"
 fi
 
-# ── Select Model ──────────────────────────────────────────────
-if [ -z "$MODEL" ]; then
-  MODEL=$(pick_model)
-fi
-
-# Resolve short names to ollama tags
-case "$MODEL" in
-  phi3|phi)       MODEL="phi3:mini" ;;
-  mistral)        MODEL="mistral:7b-q4_k_m" ;;
-  llama3|llama)   MODEL="llama3.1:8b-q4_K_M" ;;
-  gemma)          MODEL="gemma:2b" ;;
-  qwen|qwen2)     MODEL="qwen2:7b-q4_K_M" ;;
-  tiny|tinyllama) MODEL="tinyllama" ;;
-esac
-
-# ── Ensure Ollama Running ─────────────────────────────────────
-ensure_ollama
-
-# ── Run ───────────────────────────────────────────────────────
-ram_mb=$(get_free_ram_mb)
-log_info "Model: ${BOLD}$MODEL${NC}  |  Free RAM: ${ram_mb}MB"
-
-# Build system prompt
-SYS_PROMPT=""
-if [ "$LANG_AR" = true ]; then
-  SYS_PROMPT="أنت مساعد ذكاء اصطناعي مفيد. أجب بالعربية بشكل واضح وموجز."
-fi
-
-# If we have piped input, prepend it to the prompt
-if [ -n "$PIPE_INPUT" ]; then
-  if [ -n "$PROMPT" ]; then
-    PROMPT="$PROMPT
+if [[ -n "$PIPE_INPUT" ]]; then
+  if [[ -n "$PROMPT" ]]; then
+    PROMPT="${PROMPT}
 
 ---
-$PIPE_INPUT"
+${PIPE_INPUT}"
   else
     PROMPT="$PIPE_INPUT"
   fi
 fi
 
-# Interactive mode (no prompt given)
-if [ -z "$PROMPT" ]; then
-  log_ok "Starting interactive chat. Type /bye to exit."
-  echo ""
-  if [ -n "$SYS_PROMPT" ]; then
-    ollama run "$MODEL" --system "$SYS_PROMPT"
+# Auto-detect backend
+if [[ "$BACKEND" == "auto" ]]; then
+  if command -v ollama >/dev/null 2>&1; then
+    BACKEND="ollama"
+  elif [[ -x /opt/llama.cpp/build/bin/llama-cli ]]; then
+    BACKEND="llama"
   else
-    ollama run "$MODEL"
+    y7_die "No AI backend installed (neither ollama nor llama.cpp)." "لم يتم العثور على Ollama أو llama.cpp."
+  fi
+fi
+
+# Select and resolve model
+if [[ -z "$MODEL" ]]; then
+  MODEL="$(y7_recommend_model "$Y7_LANG")"
+else
+  MODEL="$(y7_resolve_model_tag "$MODEL")"
+fi
+
+avail_mb="$(y7_ram_avail_mb)"
+SYS_PROMPT=""
+if [[ "$FORCE_AR" == "true" ]]; then
+  SYS_PROMPT="أنت مساعد ذكاء اصطناعي محلي ومفيد على نظام Y7 OS. أجب بالعربية بوضوح ودقة."
+fi
+
+if [[ "$BACKEND" == "llama" ]]; then
+  gguf_file=""
+  if [[ -f "$MODEL" ]]; then
+    gguf_file="$MODEL"
+  else
+    gguf_file="$(find "$Y7_MODELS_DIR" -maxdepth 2 -name "*.gguf" 2>/dev/null | head -n1 || true)"
+  fi
+  [[ -n "$gguf_file" ]] || y7_die "No .gguf model found in ${Y7_MODELS_DIR}" "لم يتم العثور على ملف .gguf في ${Y7_MODELS_DIR}"
+  y7_info "Backend: llama.cpp | Model: $(basename "$gguf_file") | Free RAM: ${avail_mb}MB"
+  if [[ -z "$PROMPT" ]]; then
+    exec /opt/llama.cpp/build/bin/llama-cli -m "$gguf_file" --conversation
+  else
+    exec /opt/llama.cpp/build/bin/llama-cli -m "$gguf_file" -p "${SYS_PROMPT:+${SYS_PROMPT}\n\n}${PROMPT}" -n 512
+  fi
+fi
+
+# Ollama backend
+y7_ensure_ollama
+y7_info "Backend: Ollama | Model: ${Y7_BOLD:-}${MODEL}${Y7_NC:-} | Free RAM: ${avail_mb}MB"
+
+if [[ -z "$PROMPT" ]]; then
+  y7_ok "Starting interactive chat. Type /bye to exit." "بدء المحادثة التفاعلية. اكتب /bye للخروج."
+  if [[ -n "$SYS_PROMPT" ]]; then
+    exec ollama run "$MODEL" "$SYS_PROMPT"
+  else
+    exec ollama run "$MODEL"
   fi
 else
-  # Single prompt mode
-  if [ -n "$SYS_PROMPT" ]; then
-    echo "$PROMPT" | ollama run "$MODEL" --system "$SYS_PROMPT"
+  if [[ -n "$SYS_PROMPT" ]]; then
+    printf '%s\n\n%s\n' "$SYS_PROMPT" "$PROMPT" | ollama run "$MODEL"
   else
-    echo "$PROMPT" | ollama run "$MODEL"
+    printf '%s\n' "$PROMPT" | ollama run "$MODEL"
   fi
 fi

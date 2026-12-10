@@ -1,43 +1,89 @@
-#!/bin/bash
-# y7-backup-drive — Automated backup to secondary partition
-# Usage: y7-backup-drive [openclaw|home|all]
-set -e
-DRIVE="/media/y7/2147d656-a432-4b18-9f8b-7c072148d7cb"
-DATE=$(date +%Y%m%d-%H%M)
-LOG="/tmp/y7-backup-drive.log"
+#!/usr/bin/env bash
+# y7-backup-drive — Automated backup to a secondary partition or external drive
+# Usage: y7-backup-drive [--drive /mnt/backup] [openclaw|home|all]
+
+set -euo pipefail
+
+DRIVE="${Y7_BACKUP_DRIVE:-}"
+TARGET="all"
+DATE="$(date +%Y%m%d-%H%M)"
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/y7os/backup-drive.log"
 
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
-msg() { echo -e "${GREEN}[backup]${NC} $1"; }
-warn(){ echo -e "${YELLOW}[backup]${NC} $1"; }
-err() { echo -e "${RED}[backup]${NC} $1"; }
+msg()  { echo -e "${GREEN}[backup]${NC} $1"; }
+warn() { echo -e "${YELLOW}[backup]${NC} $1" >&2; }
+err()  { echo -e "${RED}[backup]${NC} $1" >&2; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --drive|-d)
+      [[ $# -ge 2 ]] || err "--drive requires a mount path"
+      DRIVE="$2"
+      shift 2
+      ;;
+    -h|--help)
+      echo "Usage: y7-backup-drive [--drive /path/to/mount] [openclaw|home|all]"
+      echo "Or set Y7_BACKUP_DRIVE=/path/to/mount in your environment."
+      exit 0
+      ;;
+    openclaw|home|all)
+      TARGET="$1"
+      shift
+      ;;
+    *)
+      err "Unknown argument: $1"
+      ;;
+  esac
+done
+
+[[ -n "$DRIVE" ]] || err "No backup drive specified. Pass --drive <path> or set Y7_BACKUP_DRIVE."
+[[ -d "$DRIVE" && -w "$DRIVE" ]] || err "Backup path is not a writable directory: $DRIVE"
+
+mkdir -p "$(dirname "$LOG")"
 
 backup_openclaw() {
+  if [[ ! -d "$HOME/.openclaw" ]]; then
+    warn "~/.openclaw not found, skipping"
+    return 0
+  fi
   msg "Backing up OpenClaw..."
   mkdir -p "$DRIVE/backups/openclaw"
-  cp "$HOME/.openclaw/openclaw.json" "$DRIVE/backups/openclaw/openclaw.json"
-  cp "$HOME/.openclaw/config.yaml" "$DRIVE/backups/openclaw/" 2>/dev/null || true
-  tar czf "$DRIVE/backups/openclaw/workspace-${DATE}.tar.gz" \
-    -C "$HOME/.openclaw/workspace" \
-    --exclude='.git' --exclude='node_modules' --exclude='__pycache__' . 2>/dev/null
-  ls -t "$DRIVE/backups/openclaw/workspace-"*.tar.gz 2>/dev/null | tail -n +3 | xargs rm -f 2>/dev/null
-  msg "OpenClaw done"
+  [[ -f "$HOME/.openclaw/openclaw.json" ]] && cp "$HOME/.openclaw/openclaw.json" "$DRIVE/backups/openclaw/"
+  [[ -f "$HOME/.openclaw/config.yaml" ]] && cp "$HOME/.openclaw/config.yaml" "$DRIVE/backups/openclaw/"
+  if [[ -d "$HOME/.openclaw/workspace" ]]; then
+    tar czf "$DRIVE/backups/openclaw/workspace-${DATE}.tar.gz" \
+      -C "$HOME/.openclaw/workspace" \
+      --exclude='.git' --exclude='node_modules' --exclude='__pycache__' .
+  fi
+  # Keep latest 2 workspace archives
+  mapfile -t old_archives < <(ls -t "$DRIVE/backups/openclaw/workspace-"*.tar.gz 2>/dev/null | tail -n +3)
+  if [[ ${#old_archives[@]} -gt 0 ]]; then
+    rm -f "${old_archives[@]}"
+  fi
+  msg "OpenClaw backup complete."
 }
 
 backup_home() {
   msg "Backing up home configs..."
   mkdir -p "$DRIVE/backups/home"
-  tar czf "$DRIVE/backups/home/configs-${DATE}.tar.gz" \
-    -C "$HOME" \
-    --exclude='.cache' --exclude='.local/share' --exclude='.npm' \
-    --exclude='.openclaw' --exclude='money-machine/.venv' \
-    .bashrc .bash_aliases .profile .gitconfig .ssh .config 2>/dev/null
-  msg "Home configs done"
+  local items=()
+  local item
+  for item in .bashrc .bash_aliases .profile .gitconfig .config; do
+    [[ -e "$HOME/$item" ]] && items+=("$item")
+  done
+  if [[ ${#items[@]} -gt 0 ]]; then
+    tar czf "$DRIVE/backups/home/configs-${DATE}.tar.gz" \
+      -C "$HOME" \
+      --exclude='.cache' --exclude='.local/share' --exclude='.npm' \
+      "${items[@]}"
+  fi
+  msg "Home configs backup complete."
 }
 
-case "${1:-all}" in
+case "$TARGET" in
   openclaw) backup_openclaw ;;
   home)     backup_home ;;
   all)      backup_openclaw; backup_home ;;
-  *)        echo "Usage: $0 [openclaw|home|all]"; exit 1 ;;
 esac
-echo "=== $DATE ===" >> "$LOG"
+
+echo "=== ${DATE} (${TARGET} -> ${DRIVE}) ===" >> "$LOG"

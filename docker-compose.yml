@@ -1,26 +1,37 @@
 # Y7 OS — AI Stack (Docker Compose)
 # Start: docker compose up -d
 # Stop:  docker compose down
+#
+# Open WebUI is exposed on localhost:3000 by default for privacy & security.
+# To expose on LAN, set Y7_WEBUI_BIND=0.0.0.0 in your environment.
 
 services:
   open-webui:
-    image: ghcr.io/open-webui/open-webui:latest
+    # For production reproducibility, pin to a specific release tag or digest.
+    image: ghcr.io/open-webui/open-webui:main
     container_name: y7-open-webui
     ports:
-      - "3000:8080"
-    network_mode: "host"
+      - "${Y7_WEBUI_BIND:-127.0.0.1}:3000:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      - OLLAMA_API_BASE_URL=http://127.0.0.1:11434
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - WEBUI_AUTH=${Y7_WEBUI_AUTH:-true}
     volumes:
       - open-webui-data:/app/backend/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
-  # Uncomment for RAG/vector search:
+  # Optional: uncomment for standalone ChromaDB RAG server
   # chroma:
-  #   image: chromadb/chroma:latest
+  #   image: chromadb/chroma:0.6.3
   #   container_name: y7-chroma
   #   ports:
-  #     - "8000:8000"
+  #     - "127.0.0.1:8000:8000"
   #   volumes:
   #     - chroma-data:/chroma/chroma
   #   restart: unless-stopped

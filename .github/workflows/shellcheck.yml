@@ -2,41 +2,64 @@ name: ShellCheck
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
     paths:
       - '**/*.sh'
+      - 'tools/y7'
       - 'tools/y7-*'
+      - 'lib/**'
+      - 'locales/**'
+      - 'iso/**'
+      - 'packaging/**'
       - 'scripts/**'
   pull_request:
-    branches: [main]
-    paths:
-      - '**/*.sh'
-      - 'tools/y7-*'
-      - 'scripts/**'
+    branches: [ main ]
 
 jobs:
   shellcheck:
-    name: Lint Shell Scripts
+    name: Strict ShellCheck Lint
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install ShellCheck
-        run: sudo apt-get install -y shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
 
-      - name: Run ShellCheck on tools
+      - name: Lint Core Y7 Tools, Libraries, ISO & Packaging Scripts
         run: |
-          echo "Checking tools/y7-* scripts..."
-          find tools -maxdepth 1 -type f -name 'y7-*' -exec shellcheck -x {} +
+          shellcheck -x \
+            tools/y7 \
+            tools/y7-ai \
+            tools/y7-models \
+            tools/y7-status \
+            tools/y7-doctor \
+            tools/y7-update \
+            tools/y7-web \
+            tools/y7-rag \
+            tools/y7-serve \
+            tools/y7-lang \
+            tools/y7-install \
+            tools/y7-backup-drive \
+            tools/test-installer.sh \
+            lib/*.sh \
+            locales/*.sh \
+            iso/build.sh \
+            packaging/deb/build-deb.sh \
+            packages/uta/install.sh \
+            etc/profile.d/y7-motd.sh
 
-      - name: Run ShellCheck on scripts
+      - name: Lint Remaining Scripts (Informational until migrated)
         run: |
-          echo "Checking scripts/*.sh..."
-          find scripts -name '*.sh' -exec shellcheck -x {} + || true
-
-      - name: Run ShellCheck on test scripts
-        run: |
-          echo "Checking test scripts..."
-          find tools -name 'test-*.sh' -exec shellcheck -x {} + || true
+          shellcheck -x -S warning \
+            tools/y7-agents \
+            tools/y7-backup \
+            tools/y7-bench \
+            tools/y7-code \
+            tools/y7-driver \
+            tools/y7-voice \
+            tools/y7-antigravity \
+            tools/y7-install-devops \
+            tools/y7-install-anolisa \
+            scripts/*.sh \
+            scripts/asahi/*.sh

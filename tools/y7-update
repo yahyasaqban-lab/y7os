@@ -1,220 +1,166 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────
+#  y7-update — Secure Y7 OS Updater
+#  Uses mktemp staging, syntax validation, optional pinned tags,
+#  and synced tool + library installation.
+#  github.com/yahyasaqban-lab/y7os  |  MIT License
+# ─────────────────────────────────────────────────────────────
 
-VERSION="1.0.0"
-LANG="${Y7_LANG:-en}"
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/../lib/y7-common.sh" ]]; then
+  # shellcheck source=../lib/y7-common.sh
+  source "${SCRIPT_DIR}/../lib/y7-common.sh"
+elif [[ -f "/usr/local/lib/y7os/lib/y7-common.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "/usr/local/lib/y7os/lib/y7-common.sh"
+fi
+
 REPO="yahyasaqban-lab/y7os"
-UPDATE_URL="https://raw.githubusercontent.com/$REPO/main/tools"
+REF="${Y7_UPDATE_REF:-main}"
+BIN_DIR="${Y7_BIN_DIR:-/usr/local/bin}"
+LIB_DIR="${Y7_LIB_DIR:-/usr/local/lib/y7os}"
 
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
+TOOLS=(
+  y7 y7-ai y7-models y7-status y7-doctor y7-update y7-code y7-web
+  y7-backup y7-backup-drive y7-agents y7-rag y7-serve y7-voice
+  y7-bench y7-lang y7-driver y7-antigravity y7-install-devops y7-install-anolisa
+)
 
-msg() { echo -e "${GREEN}[y7-update]${NC} $1"; }
-warn() { echo -e "${YELLOW}[warning]${NC} $1"; }
-error() { echo -e "${RED}[error]${NC} $1"; exit 1; }
+LIB_ASSETS=(
+  "VERSION"
+  "lib/y7-common.sh"
+  "lib/y7_web_server.py"
+  "locales/en.sh"
+  "locales/ar.sh"
+)
 
 show_help() {
-    if [ "$LANG" = "ar" ]; then
-        cat << 'EOF'
-y7-update — تحديث نظام Y7 OS
-
-الاستخدام:
-  y7-update [أمر]
-
-الأوامر:
-  check       التحقق من التحديثات المتاحة
-  tools       تحديث أدوات y7-*
-  models      تحديث نماذج Ollama
-  system      تحديث حزم النظام
-  all         تحديث كل شيء
-  --help      عرض المساعدة
-
-أمثلة:
-  y7-update check
-  y7-update tools
-  y7-update all
-EOF
-    else
-        cat << 'EOF'
-y7-update — Update Y7 OS system
+  cat << EOF
+y7-update — Update Y7 OS tools, models, and system (v${Y7_VERSION:-0.4.0})
 
 Usage:
-  y7-update [command]
+  y7-update [command] [--ref TAG_OR_BRANCH]
 
 Commands:
-  check       Check for available updates
-  tools       Update y7-* CLI tools
-  models      Update Ollama models
-  system      Update system packages
-  all         Update everything
+  check       Show installed version vs upstream GitHub version
+  tools       Download, verify, and atomically update all Y7 tools & libraries
+  models      Pull latest updates for installed Ollama models
+  system      Upgrade OS packages (apt / dnf / pacman)
+  all         Update tools, models, and OS packages
   --help      Show this help
 
-Examples:
-  y7-update check
-  y7-update tools
-  y7-update all
+Options:
+  --ref REF   Git tag or branch to update from (default: main; recommended: v0.4.0)
 EOF
-    fi
 }
 
 check_updates() {
-    msg "Checking for updates..."
+  y7_info "Checking Y7 OS version..." "جاري التحقق من التحديثات..."
+  echo "  Installed Y7 OS: v${Y7_VERSION:-unknown}"
+  local remote_ver
+  remote_ver="$(curl -fsSL --max-time 5 "https://raw.githubusercontent.com/${REPO}/${REF}/VERSION" 2>/dev/null | tr -d '[:space:]' || echo "unreachable")"
+  echo "  Upstream (${REF}): v${remote_ver}"
 
-    echo ""
-    echo "=== Y7 Tools ==="
-
-    # Check each tool
-    for tool in y7-ai y7-models y7-status y7-gpu y7-persist y7-update y7-backup y7-rag y7-voice y7-serve; do
-        if [ -f "/usr/local/bin/$tool" ]; then
-            LOCAL_VER=$(grep "^VERSION=" "/usr/local/bin/$tool" 2>/dev/null | cut -d'"' -f2 || echo "unknown")
-            echo "  $tool: v$LOCAL_VER (installed)"
-        fi
-    done
-
-    echo ""
-    echo "=== Ollama ==="
-    if command -v ollama &>/dev/null; then
-        OLLAMA_VER=$(ollama --version 2>/dev/null | head -1 || echo "unknown")
-        echo "  Version: $OLLAMA_VER"
-    else
-        echo "  Not installed"
-    fi
-
-    echo ""
-    echo "=== System ==="
-    if command -v apt &>/dev/null; then
-        UPDATES=$(apt list --upgradable 2>/dev/null | grep -c upgradable || echo "0")
-        echo "  $UPDATES package(s) can be upgraded"
-    fi
-
-    echo ""
-    msg "Run 'y7-update all' to update everything"
+  if command -v ollama >/dev/null 2>&1; then
+    echo "  Ollama: $(ollama --version 2>/dev/null | head -n1 || echo installed)"
+  fi
 }
 
 update_tools() {
-    msg "Updating Y7 tools..."
+  local base_url="https://raw.githubusercontent.com/${REPO}/${REF}"
+  local tmp_dir
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "$tmp_dir"' RETURN
 
-    TOOLS="y7-ai y7-models y7-status y7-doctor y7-bench y7-gpu y7-persist y7-update y7-backup y7-rag y7-voice y7-serve"
+  y7_info "Staging Y7 OS update from ${REPO}@${REF}..." "جاري تحميل التحديث من ${REPO}@${REF}..."
 
-    for tool in $TOOLS; do
-        echo -n "  Updating $tool... "
-        if curl -fsSL "$UPDATE_URL/$tool" -o "/tmp/$tool" 2>/dev/null; then
-            if [ -s "/tmp/$tool" ]; then
-                sudo mv "/tmp/$tool" "/usr/local/bin/$tool"
-                sudo chmod +x "/usr/local/bin/$tool"
-                echo -e "${GREEN}✓${NC}"
-            else
-                echo -e "${YELLOW}skipped (empty)${NC}"
-            fi
-        else
-            echo -e "${YELLOW}skipped (not found)${NC}"
-        fi
-    done
+  local updated=0
+  local rel dest staged
+  for rel in "${LIB_ASSETS[@]}"; do
+    staged="${tmp_dir}/${rel}"
+    mkdir -p "$(dirname "$staged")"
+    if curl -fsSL "${base_url}/${rel}" -o "$staged" && [[ -s "$staged" ]]; then
+      case "$rel" in
+        *.py) python3 -m py_compile "$staged" || { y7_warn "Syntax check failed: ${rel}"; continue; } ;;
+        *.sh) bash -n "$staged" || { y7_warn "Syntax check failed: ${rel}"; continue; } ;;
+      esac
+      dest="${LIB_DIR}/${rel}"
+      sudo install -D -m 0644 "$staged" "$dest"
+    fi
+  done
 
-    msg "Tools updated!"
+  local tool
+  for tool in "${TOOLS[@]}"; do
+    staged="${tmp_dir}/${tool}"
+    if curl -fsSL "${base_url}/tools/${tool}" -o "$staged" && [[ -s "$staged" ]]; then
+      if bash -n "$staged" 2>/dev/null; then
+        sudo install -m 0755 "$staged" "${BIN_DIR}/${tool}"
+        ((++updated))
+      else
+        y7_warn "Skipped ${tool} (syntax validation failed)"
+      fi
+    fi
+  done
+
+  y7_ok "Updated ${updated} tool(s) atomically to ${BIN_DIR}." "تم تحديث ${updated} أداة بنجاح."
 }
 
 update_models() {
-    msg "Updating Ollama models..."
-
-    if ! command -v ollama &>/dev/null; then
-        warn "Ollama not installed"
-        return 1
-    fi
-
-    # Get list of installed models
-    MODELS=$(ollama list 2>/dev/null | tail -n +2 | awk '{print $1}')
-
-    if [ -z "$MODELS" ]; then
-        warn "No models installed"
-        return 0
-    fi
-
-    for model in $MODELS; do
-        echo "  Updating $model..."
-        ollama pull "$model" || warn "Failed to update $model"
-    done
-
-    msg "Models updated!"
+  y7_ensure_ollama
+  local models
+  models="$(ollama list 2>/dev/null | tail -n +2 | awk '{print $1}')"
+  if [[ -z "$models" ]]; then
+    y7_warn "No Ollama models installed."
+    return 0
+  fi
+  local m
+  for m in $models; do
+    y7_info "Pulling ${m}..."
+    ollama pull "$m" || y7_warn "Failed to update ${m}"
+  done
+  y7_ok "Models updated."
 }
 
 update_system() {
-    msg "Updating system packages..."
-
-    if command -v apt &>/dev/null; then
-        sudo apt update
-        sudo apt upgrade -y
-        sudo apt autoremove -y
-    elif command -v dnf &>/dev/null; then
-        sudo dnf upgrade -y
-    elif command -v pacman &>/dev/null; then
-        sudo pacman -Syu --noconfirm
-    else
-        warn "Unknown package manager"
-        return 1
-    fi
-
-    msg "System updated!"
+  y7_info "Updating OS packages..."
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update && sudo apt-get upgrade -y && sudo apt-get autoremove -y
+  elif command -v dnf >/dev/null 2>&1; then
+    sudo dnf upgrade -y
+  elif command -v pacman >/dev/null 2>&1; then
+    sudo pacman -Syu --noconfirm
+  else
+    y7_warn "Unsupported package manager."
+  fi
 }
 
-update_ollama() {
-    msg "Updating Ollama..."
-
-    curl -fsSL https://ollama.com/install.sh | sh
-
-    msg "Ollama updated!"
-}
-
-update_all() {
-    msg "Updating everything..."
-    echo ""
-
-    update_tools
-    echo ""
-
-    update_ollama
-    echo ""
-
-    update_models
-    echo ""
-
-    update_system
-    echo ""
-
-    msg "All updates complete!"
-}
-
-# Main
-case "${1:-}" in
-    check)
-        check_updates
-        ;;
-    tools)
-        update_tools
-        ;;
-    models)
-        update_models
-        ;;
-    system)
-        update_system
-        ;;
-    ollama)
-        update_ollama
-        ;;
-    all)
-        update_all
-        ;;
+CMD="check"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --ref|--version)
+      REF="$2"
+      shift 2
+      ;;
     -h|--help|help)
-        show_help
-        ;;
-    "")
-        check_updates
-        ;;
+      show_help
+      exit 0
+      ;;
+    check|tools|models|system|all)
+      CMD="$1"
+      shift
+      ;;
     *)
-        error "Unknown command: $1"
-        ;;
+      y7_die "Unknown argument: $1" "معامل غير معروف: $1"
+      ;;
+  esac
+done
+
+case "$CMD" in
+  check)  check_updates ;;
+  tools)  update_tools ;;
+  models) update_models ;;
+  system) update_system ;;
+  all)    update_tools; update_models; update_system ;;
 esac

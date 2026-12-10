@@ -1,315 +1,227 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────
 #  y7-models — Y7 OS Model Manager
-#  Manage local AI models: download, switch, delete, recommend
-#  github.com/yahyasaqban-lab/y7os
+#  Manage local AI models: list, available, download, recommend, info, delete, search
+#  github.com/yahyasaqban-lab/y7os  |  MIT License
 # ─────────────────────────────────────────────────────────────
 
-set -e
+set -euo pipefail
 
-# ── Colors ────────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-BLUE='\033[0;34m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
-
-# ── Model Registry ────────────────────────────────────────────
-# Format: "short_name|ollama_tag|size_gb|min_ram_gb|arabic|description"
-MODEL_REGISTRY=(
-  "tinyllama|tinyllama|0.6|1|no|Ultra-light. Best for <2GB RAM devices."
-  "gemma2b|gemma:2b|1.5|3|no|Fast and efficient. Good for summaries."
-  "phi3|phi3:mini|2.3|4|partial|Best quality/size ratio. Great all-rounder."
-  "phi3m|phi3:medium|8.0|10|partial|Larger Phi-3. Better reasoning."
-  "mistral|mistral:7b-q4_k_m|4.1|6|partial|Excellent general-purpose model."
-  "llama3|llama3.1:8b-q4_K_M|4.7|6|good|Best all-rounder with Arabic support."
-  "qwen2|qwen2:7b-q4_K_M|4.4|6|best|Best Arabic language model in class."
-  "qwen2b|qwen2:1.5b|1.0|3|good|Small Qwen2. Arabic on low-RAM devices."
-  "llama370b|llama3.1:70b-q4_K_M|40.0|48|best|High-end only. Best quality overall."
-  "codellama|codellama:7b-q4_K_M|3.8|6|no|Specialized for code generation."
-  "deepseek|deepseek-coder:6.7b|3.8|6|no|Excellent code assistant."
-)
-
-# ── Helpers ───────────────────────────────────────────────────
-log_ok()   { echo -e "  ${GREEN}✅${NC}  $1"; }
-log_info() { echo -e "  ${CYAN}ℹ️ ${NC}  $1"; }
-log_warn() { echo -e "  ${YELLOW}⚠️ ${NC}  $1"; }
-log_err()  { echo -e "  ${RED}❌${NC}  $1"; exit 1; }
-
-get_free_ram_gb() { echo $(( $(free -m | awk '/^Mem:/{print $7}') / 1024 )); }
-get_total_ram_gb() { echo $(( $(free -m | awk '/^Mem:/{print $2}') / 1024 )); }
-get_free_disk_gb() { df -BG /ai/models 2>/dev/null | awk 'NR==2{print $4}' | tr -d 'G' || df -BG / | awk 'NR==2{print $4}' | tr -d 'G'; }
-
-check_ollama() {
-  if ! command -v ollama &>/dev/null; then
-    log_err "Ollama not installed. Run: curl -fsSL https://ollama.ai/install.sh | sh"
-  fi
-}
-
-ollama_tag_for() {
-  local short="$1"
-  for entry in "${MODEL_REGISTRY[@]}"; do
-    IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
-    if [ "$sname" = "$short" ]; then echo "$tag"; return; fi
-  done
-  # Not in registry — use as-is (direct ollama tag)
-  echo "$short"
-}
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/../lib/y7-common.sh" ]]; then
+  # shellcheck source=../lib/y7-common.sh
+  source "${SCRIPT_DIR}/../lib/y7-common.sh"
+elif [[ -f "/usr/local/lib/y7os/lib/y7-common.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "/usr/local/lib/y7os/lib/y7-common.sh"
+fi
 
 arabic_badge() {
   case "$1" in
-    best)    echo "🌐🌐🌐 Best"   ;;
-    good)    echo "🌐🌐   Good"   ;;
-    partial) echo "🌐     Partial" ;;
-    *)       echo "—      None"   ;;
+    best)    echo "Best (AR+EN)" ;;
+    good)    echo "Good (AR+EN)" ;;
+    partial) echo "Partial" ;;
+    *)       echo "English" ;;
   esac
 }
 
-# ── Commands ──────────────────────────────────────────────────
-
 cmd_list() {
-  check_ollama
+  y7_ensure_ollama
   echo ""
-  echo -e "${BOLD}  Downloaded models:${NC}"
+  y7_msg "${Y7_BOLD:-}  Downloaded models:${Y7_NC:-}" "${Y7_BOLD:-}  النماذج المثبتة محلياً:${Y7_NC:-}"
   echo ""
   if ollama list 2>/dev/null | grep -v "^NAME" | grep -q .; then
-    ollama list | while IFS= read -r line; do
-      echo "  $line"
-    done
+    ollama list | sed 's/^/  /'
   else
-    log_info "No models downloaded yet."
-    echo "  Run: ${CYAN}y7-models download phi3${NC} to get started."
+    y7_info "No models downloaded yet. Try: y7-models download qwen2.5-3b" \
+            "لا توجد نماذج محملة بعد. جرب: y7-models download qwen2.5-3b"
   fi
   echo ""
 }
 
 cmd_available() {
-  local free_ram=$(get_free_ram_gb)
+  local free_gb=$(( $(y7_ram_avail_mb) / 1024 ))
   echo ""
-  echo -e "${BOLD}  Available models (registry):${NC}"
+  y7_msg "${Y7_BOLD:-}  Y7 OS Model Catalog (v${Y7_VERSION:-0.4.0}):${Y7_NC:-}" \
+         "${Y7_BOLD:-}  دليل نماذج Y7 OS (v${Y7_VERSION:-0.4.0}):${Y7_NC:-}"
   echo ""
-  printf "  ${BOLD}%-12s %-28s %-8s %-8s %-16s %s${NC}\n" "Short Name" "Ollama Tag" "Size" "Min RAM" "Arabic" "Description"
-  printf "  %s\n" "────────────────────────────────────────────────────────────────────────────────────────"
-  for entry in "${MODEL_REGISTRY[@]}"; do
+  printf "  %-16s %-22s %-8s %-8s %-14s %s\n" "Short Name" "Ollama Tag" "Size" "Min RAM" "Arabic" "Description"
+  printf "  %s\n" "─────────────────────────────────────────────────────────────────────────────────────────────"
+  local entry sname tag size min_ram arabic desc color
+  for entry in "${Y7_MODEL_REGISTRY[@]}"; do
     IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
-    local min_ram_int=${min_ram%.*}
-    if [ "$free_ram" -ge "$min_ram_int" ]; then
-      color="${GREEN}"
+    if [[ "$free_gb" -ge "${min_ram%.*}" ]]; then
+      color="${Y7_GREEN:-}"
     else
-      color="${YELLOW}"
+      color="${Y7_YELLOW:-}"
     fi
-    printf "  ${color}%-12s %-28s %-8s %-8s %-16s %s${NC}\n" "$sname" "$tag" "${size}GB" "${min_ram}GB" "$(arabic_badge $arabic)" "$desc"
+    printf "  %b%-16s %-22s %-8s %-8s %-14s %s%b\n" \
+      "$color" "$sname" "$tag" "${size}GB" "${min_ram}GB" "$(arabic_badge "$arabic")" "$desc" "${Y7_NC:-}"
   done
   echo ""
-  echo -e "  ${GREEN}Green${NC} = fits your current free RAM (${free_ram}GB)  ${YELLOW}Yellow${NC} = needs more RAM"
+  echo -e "  ${Y7_GREEN:-}Green${Y7_NC:-} = fits your current available RAM (${free_gb}GB)  |  ${Y7_YELLOW:-}Yellow${Y7_NC:-} = needs more RAM"
   echo ""
 }
 
 cmd_download() {
-  check_ollama
-  local input="$1"
-  [ -z "$input" ] && { echo "Usage: y7-models download <model>"; echo "Run: y7-models available — to see all models"; exit 1; }
+  local input="${1:-}"
+  [[ -n "$input" ]] || y7_die "Usage: y7-models download <model>" "الاستخدام: y7-models download <النموذج>"
+  y7_ensure_ollama
 
-  local tag=$(ollama_tag_for "$input")
-  echo ""
-  log_info "Downloading: ${BOLD}$tag${NC}"
+  local tag
+  tag="$(y7_resolve_model_tag "$input")"
+  local free_disk
+  free_disk="$(y7_disk_avail_gb /)"
+  y7_info "Downloading ${tag} (Free disk: ${free_disk}GB)..." "جاري تحميل ${tag} (المساحة الحرة: ${free_disk}GB)..."
 
-  # Check disk space
-  local free_disk=$(get_free_disk_gb)
-  log_info "Free disk: ${free_disk}GB"
-  if [ "$free_disk" -lt 3 ]; then
-    log_warn "Less than 3GB free. Download may fail."
+  if [[ "$free_disk" -lt 3 ]]; then
+    y7_warn "Less than 3GB free disk space. Download may fail." "أقل من 3GB مساحة حرة."
   fi
-
-  # Start ollama if not running
-  ollama serve &>/dev/null & sleep 2
 
   if ollama pull "$tag"; then
-    log_ok "Downloaded: $tag"
-    log_info "Run it: ${CYAN}y7-ai $input${NC}"
+    y7_ok "Downloaded ${tag}. Run: y7 ai --model ${input}" "تم تحميل ${tag}. شغّل: y7 ai --model ${input}"
   else
-    log_err "Download failed. Check your internet connection."
+    y7_die "Download failed for ${tag}." "فشل تحميل ${tag}."
   fi
-  echo ""
-}
-
-cmd_switch() {
-  check_ollama
-  local input="$1"
-  [ -z "$input" ] && { echo "Usage: y7-models switch <model>"; exit 1; }
-  local tag=$(ollama_tag_for "$input")
-  echo ""
-  log_info "Switching to: ${BOLD}$tag${NC}"
-  ollama serve &>/dev/null & sleep 2
-  ollama run "$tag"
 }
 
 cmd_delete() {
-  check_ollama
-  local input="$1"
-  [ -z "$input" ] && { echo "Usage: y7-models delete <model>"; exit 1; }
-  local tag=$(ollama_tag_for "$input")
-  echo ""
-  echo -e "  ${RED}Delete model: $tag?${NC} This frees disk space but you'll need to re-download."
-  read -p "  Confirm (y/N): " confirm
+  local input="${1:-}"
+  [[ -n "$input" ]] || y7_die "Usage: y7-models delete <model>" "الاستخدام: y7-models delete <النموذج>"
+  y7_ensure_ollama
+
+  local tag
+  tag="$(y7_resolve_model_tag "$input")"
+  local confirm=""
+  read -r -p "Delete model '${tag}'? [y/N]: " confirm
   if [[ "$confirm" =~ ^[Yy]$ ]]; then
-    ollama rm "$tag" && log_ok "Deleted: $tag" || log_warn "Could not delete $tag"
+    ollama rm "$tag" && y7_ok "Deleted ${tag}" "تم حذف ${tag}"
   else
-    log_info "Cancelled."
+    y7_info "Cancelled." "تم الإلغاء."
   fi
-  echo ""
 }
 
 cmd_info() {
-  local input="$1"
-  [ -z "$input" ] && { echo "Usage: y7-models info <model>"; exit 1; }
-  echo ""
-  for entry in "${MODEL_REGISTRY[@]}"; do
+  local input="${1:-}"
+  [[ -n "$input" ]] || y7_die "Usage: y7-models info <model>" "الاستخدام: y7-models info <النموذج>"
+
+  local entry sname tag size min_ram arabic desc
+  for entry in "${Y7_MODEL_REGISTRY[@]}"; do
     IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
-    if [ "$sname" = "$input" ] || [ "$tag" = "$input" ]; then
-      echo -e "  ${BOLD}${BLUE}Model: $tag${NC}"
+    if [[ "$sname" == "$input" || "$tag" == "$input" ]]; then
       echo ""
-      echo -e "  Short name:   $sname"
-      echo -e "  Ollama tag:   $tag"
-      echo -e "  Size (Q4):    ${size}GB"
-      echo -e "  Min RAM:      ${min_ram}GB"
-      echo -e "  Arabic:       $(arabic_badge $arabic)"
-      echo -e "  Description:  $desc"
+      echo -e "  ${Y7_BOLD:-}${Y7_BLUE:-}Model: ${tag}${Y7_NC:-}"
+      echo "  Short name:  ${sname}"
+      echo "  Size (Q4):   ${size}GB"
+      echo "  Min RAM:     ${min_ram}GB"
+      echo "  Arabic:      $(arabic_badge "$arabic")"
+      echo "  Description: ${desc}"
       echo ""
-      local free_ram=$(get_free_ram_gb)
-      local min_ram_int=${min_ram%.*}
-      if [ "$free_ram" -ge "$min_ram_int" ]; then
-        log_ok "This model fits your current free RAM (${free_ram}GB)"
-      else
-        log_warn "Your free RAM (${free_ram}GB) is below minimum (${min_ram}GB)"
-        log_info "Consider using ZRAM or a smaller model"
-      fi
-      echo ""
-      return
+      return 0
     fi
   done
-  log_warn "Model '$input' not in Y7 OS registry. Try: y7-models available"
-  echo ""
+  y7_warn "Model '${input}' not found in registry. Run: y7-models available"
 }
 
 cmd_recommend() {
-  local free_ram=$(get_free_ram_gb)
-  local total_ram=$(get_total_ram_gb)
-  local free_disk=$(get_free_disk_gb)
-  local arch=$(uname -m)
-  local avx2="No"
-  grep -q avx2 /proc/cpuinfo && avx2="Yes"
+  local avail_mb total_mb vram_mb budget_gb gpu free_disk arch
+  avail_mb="$(y7_ram_avail_mb)"
+  total_mb="$(y7_ram_total_mb)"
+  vram_mb="$(y7_gpu_vram_mb)"
+  gpu="$(y7_gpu_detect)"
+  free_disk="$(y7_disk_avail_gb /)"
+  arch="$(uname -m)"
+
+  local budget_mb="$avail_mb"
+  [[ "${vram_mb:-0}" -gt "${budget_mb:-0}" ]] && budget_mb="$vram_mb"
+  budget_gb=$(( budget_mb / 1024 ))
 
   echo ""
-  echo -e "${BOLD}  📊 Your System${NC}"
+  y7_msg "${Y7_BOLD:-}  Hardware Profile${Y7_NC:-}" "${Y7_BOLD:-}  مواصفات جهازك${Y7_NC:-}"
   echo "  ─────────────────────────────────────"
-  echo -e "  Free RAM:    ${CYAN}${free_ram}GB${NC} (of ${total_ram}GB total)"
-  echo -e "  Free Disk:   ${CYAN}${free_disk}GB${NC}"
-  echo -e "  Architecture: $arch"
-  echo -e "  AVX2:         $avx2"
+  echo "  RAM:      $(( avail_mb / 1024 ))GB free / $(( total_mb / 1024 ))GB total"
+  echo "  GPU:      ${gpu}${vram_mb:+ (${vram_mb}MB VRAM)}"
+  echo "  Disk:     ${free_disk}GB free | Arch: ${arch}"
   echo ""
-  echo -e "${BOLD}  🏆 Recommendations${NC}"
+  y7_msg "${Y7_BOLD:-}  Top Recommendations (highest quality that fits your hardware)${Y7_NC:-}" \
+         "${Y7_BOLD:-}  أفضل النماذج المناسبة لجهازك${Y7_NC:-}"
   echo "  ─────────────────────────────────────"
 
-  local count=0
-  for entry in "${MODEL_REGISTRY[@]}"; do
+  # Collect fitting non-embedding models, then pick top 3 highest-capacity (best quality) first
+  local fitting=()
+  local entry sname tag size min_ram arabic desc
+  for entry in "${Y7_MODEL_REGISTRY[@]}"; do
     IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
-    local min_ram_int=${min_ram%.*}
-    if [ "$free_ram" -ge "$min_ram_int" ]; then
-      count=$((count + 1))
-      if [ $count -eq 1 ]; then
-        echo -e "  ${GREEN}${BOLD}1. $tag${NC} — ${desc}"
-        echo -e "     Size: ${size}GB  •  Arabic: $(arabic_badge $arabic)"
-        echo -e "     ${CYAN}y7-models download $sname${NC}"
-      elif [ $count -le 3 ]; then
-        echo ""
-        echo -e "  ${CYAN}$count. $tag${NC} — ${desc}"
-        echo -e "     Size: ${size}GB  •  Arabic: $(arabic_badge $arabic)"
-        echo -e "     ${CYAN}y7-models download $sname${NC}"
-      fi
-      [ $count -ge 3 ] && break
+    [[ "$sname" == *embed* || "$sname" == "bge-m3" ]] && continue
+    if [[ "$budget_gb" -ge "${min_ram%.*}" ]]; then
+      fitting+=("$entry")
     fi
   done
 
-  if [ $count -eq 0 ]; then
-    echo -e "  ${YELLOW}Your free RAM is very low (${free_ram}GB).${NC}"
-    echo -e "  Consider: ${CYAN}y7-models download tinyllama${NC} (requires 1GB)"
-    echo -e "  Or enable ZRAM: ${CYAN}sudo /etc/y7/zram-setup.sh${NC}"
+  local count=0
+  local idx
+  for (( idx=${#fitting[@]}-1; idx>=0 && count<3; idx-- )); do
+    IFS='|' read -r sname tag size min_ram arabic desc <<< "${fitting[$idx]}"
+    ((++count))
+    echo -e "  ${Y7_GREEN:-}${count}. ${tag}${Y7_NC:-} — ${desc}"
+    echo -e "     Size: ${size}GB | Arabic: $(arabic_badge "$arabic") | ${Y7_CYAN:-}y7-models download ${sname}${Y7_NC:-}"
+  done
+
+  if [[ "$count" -eq 0 ]]; then
+    echo -e "  ${Y7_YELLOW:-}Low free RAM (${budget_gb}GB). Try:${Y7_NC:-} y7-models download tinyllama"
   fi
   echo ""
 }
 
 cmd_search() {
-  local query="$1"
-  [ -z "$query" ] && { echo "Usage: y7-models search <keyword>"; exit 1; }
-  echo ""
-  echo -e "  ${BOLD}Search results for: '$query'${NC}"
+  local query="${1:-}"
+  [[ -n "$query" ]] || y7_die "Usage: y7-models search <keyword>" "الاستخدام: y7-models search <كلمة>"
   echo ""
   local found=0
-  for entry in "${MODEL_REGISTRY[@]}"; do
+  local entry sname tag size min_ram arabic desc
+  for entry in "${Y7_MODEL_REGISTRY[@]}"; do
     IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
-    if echo "$sname $tag $desc $arabic" | grep -qi "$query"; then
-      echo -e "  ${CYAN}$sname${NC} → $tag"
-      echo -e "    $desc  (${size}GB, ${min_ram}GB RAM min)"
-      found=$((found + 1))
+    if echo "$sname $tag $desc $arabic" | grep -qi -- "$query"; then
+      echo -e "  ${Y7_CYAN:-}${sname}${Y7_NC:-} -> ${tag} (${size}GB, ${min_ram}GB RAM, $(arabic_badge "$arabic"))"
+      echo "    ${desc}"
+      ((++found))
     fi
   done
-  [ $found -eq 0 ] && log_warn "No models found matching '$query'"
+  [[ "$found" -gt 0 ]] || y7_warn "No matching models for '${query}'"
   echo ""
 }
 
-cmd_update() {
-  check_ollama
-  echo ""
-  log_info "Checking for model updates..."
-  ollama list | grep -v "^NAME" | awk '{print $1}' | while read -r model; do
-    [ -z "$model" ] && continue
-    echo -e "  ${CYAN}Updating: $model${NC}"
-    ollama pull "$model" && log_ok "Updated: $model" || log_warn "Could not update: $model"
-  done
-  echo ""
-  log_ok "All models checked."
-  echo ""
+show_help() {
+  cat << EOF
+y7-models — Y7 OS Model Manager (v${Y7_VERSION:-0.4.0})
+
+Usage:
+  y7-models <command> [args]
+
+Commands:
+  list                Show downloaded Ollama models
+  available           Show Y7 OS bilingual model catalog
+  recommend           Recommend top models for your RAM & GPU VRAM
+  download <model>    Download a model (short name or Ollama tag)
+  delete <model>      Remove a downloaded model
+  info <model>        Show details for a model
+  search <keyword>    Search catalog (e.g. 'arabic', 'code', 'qwen')
+  help                Show this help
+EOF
 }
 
-# ── Help ──────────────────────────────────────────────────────
-cmd_help() {
-  echo ""
-  echo -e "${BOLD}  y7-models — Y7 OS Model Manager${NC}"
-  echo -e "  ${CYAN}github.com/yahyasaqban-lab/y7os${NC}"
-  echo ""
-  echo -e "  ${BOLD}Commands:${NC}"
-  echo ""
-  echo -e "  ${CYAN}y7-models list${NC}                 List downloaded models"
-  echo -e "  ${CYAN}y7-models available${NC}            Browse all models in registry"
-  echo -e "  ${CYAN}y7-models download <model>${NC}     Download a model"
-  echo -e "  ${CYAN}y7-models switch <model>${NC}       Switch to a model (starts chat)"
-  echo -e "  ${CYAN}y7-models delete <model>${NC}       Delete a model (frees disk)"
-  echo -e "  ${CYAN}y7-models info <model>${NC}         Show model details"
-  echo -e "  ${CYAN}y7-models recommend${NC}            Best model for your hardware"
-  echo -e "  ${CYAN}y7-models search <keyword>${NC}     Search models by name or feature"
-  echo -e "  ${CYAN}y7-models update${NC}               Update all downloaded models"
-  echo ""
-  echo -e "  ${BOLD}Short names (registry):${NC}"
-  echo ""
-  for entry in "${MODEL_REGISTRY[@]}"; do
-    IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
-    printf "  ${CYAN}%-12s${NC} → %-28s ${size}GB\n" "$sname" "$tag"
-  done
-  echo ""
-}
-
-# ── Router ────────────────────────────────────────────────────
 case "${1:-help}" in
-  list)       cmd_list ;;
-  available)  cmd_available ;;
-  download)   cmd_download "$2" ;;
-  switch)     cmd_switch "$2" ;;
-  delete|rm)  cmd_delete "$2" ;;
-  info)       cmd_info "$2" ;;
-  recommend)  cmd_recommend ;;
-  search)     cmd_search "$2" ;;
-  update)     cmd_update ;;
-  help|--help|-h) cmd_help ;;
+  list|ls)          cmd_list ;;
+  available|catalog) cmd_available ;;
+  recommend|rec)    cmd_recommend ;;
+  download|pull)    cmd_download "${2:-}" ;;
+  delete|rm|remove) cmd_delete "${2:-}" ;;
+  info)             cmd_info "${2:-}" ;;
+  search)           cmd_search "${2:-}" ;;
+  -h|--help|help)   show_help ;;
   *)
-    log_warn "Unknown command: $1"
-    cmd_help
+    y7_err "Unknown command: $1"
+    show_help
+    exit 1
     ;;
 esac

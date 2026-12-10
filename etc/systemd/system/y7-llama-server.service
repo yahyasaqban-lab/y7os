@@ -1,0 +1,25 @@
+[Unit]
+Description=Y7 OS llama.cpp OpenAI-Compatible Server (Low-Resource Backend)
+Documentation=https://github.com/yahyasaqban-lab/y7os
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=-/etc/y7/llama-server.env
+ExecStart=/opt/llama.cpp/build/bin/llama-server \
+  --host 127.0.0.1 \
+  --port 11434 \
+  --model ${Y7_LLAMA_MODEL:-/opt/y7/models/default.gguf} \
+  --ctx-size ${Y7_LLAMA_CTX:-2048} \
+  --threads ${Y7_LLAMA_THREADS:-4}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/opt/y7/models
+
+[Install]
+WantedBy=multi-user.target
