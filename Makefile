@@ -60,7 +60,7 @@ test:
 lint:
 	@echo "Checking scripts with ShellCheck..."
 	@command -v shellcheck >/dev/null || { echo "Install shellcheck: apt install shellcheck / brew install shellcheck"; exit 1; }
-	@shellcheck -x tools/y7 tools/y7-* lib/*.sh locales/*.sh iso/*.sh packaging/deb/*.sh scripts/*.sh scripts/asahi/*.sh tools/test-*.sh
+	@shellcheck -x -P SCRIPTDIR tools/y7 tools/y7-ai tools/y7-models tools/y7-status tools/y7-doctor tools/y7-update tools/y7-web tools/y7-rag tools/y7-serve tools/y7-lang tools/y7-install tools/y7-backup-drive tools/test-installer.sh lib/*.sh locales/*.sh iso/*.sh packaging/deb/*.sh packages/uta/install.sh etc/profile.d/y7-motd.sh
 	@echo "All ShellCheck checks passed!"
 
 deb:

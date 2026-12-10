@@ -43,7 +43,7 @@ mkdir -p "$(dirname "$LOG")"
 
 backup_openclaw() {
   if [[ ! -d "$HOME/.openclaw" ]]; then
-    warn "~/.openclaw not found, skipping"
+    warn "${HOME}/.openclaw not found, skipping"
     return 0
   fi
   msg "Backing up OpenClaw..."
@@ -55,8 +55,8 @@ backup_openclaw() {
       -C "$HOME/.openclaw/workspace" \
       --exclude='.git' --exclude='node_modules' --exclude='__pycache__' .
   fi
-  # Keep latest 2 workspace archives
-  mapfile -t old_archives < <(ls -t "$DRIVE/backups/openclaw/workspace-"*.tar.gz 2>/dev/null | tail -n +3)
+  # Keep latest 2 workspace archives (filenames contain YYYYMMDD-HHMM timestamps)
+  mapfile -t old_archives < <(find "$DRIVE/backups/openclaw" -maxdepth 1 -type f -name 'workspace-*.tar.gz' | sort -r | tail -n +3)
   if [[ ${#old_archives[@]} -gt 0 ]]; then
     rm -f "${old_archives[@]}"
   fi

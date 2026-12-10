@@ -20,7 +20,7 @@ JSON_OUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --lang)
-      Y7_LANG="${2:-en}"
+      export Y7_LANG="${2:-en}"
       shift 2
       ;;
     --json)

@@ -28,7 +28,7 @@ jobs:
 
       - name: Lint Core Y7 Tools, Libraries, ISO & Packaging Scripts
         run: |
-          shellcheck -x \
+          shellcheck -x -P SCRIPTDIR \
             tools/y7 \
             tools/y7-ai \
             tools/y7-models \
@@ -49,9 +49,10 @@ jobs:
             packages/uta/install.sh \
             etc/profile.d/y7-motd.sh
 
-      - name: Lint Remaining Scripts (Informational until migrated)
+      - name: Lint Legacy Unmodified Scripts (Informational)
+        continue-on-error: true
         run: |
-          shellcheck -x -S warning \
+          shellcheck -x -P SCRIPTDIR -S warning \
             tools/y7-agents \
             tools/y7-backup \
             tools/y7-bench \

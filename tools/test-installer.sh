@@ -9,8 +9,9 @@
 
 set -euo pipefail
 
-readonly TEST_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly REPO_ROOT="$(cd "${TEST_SCRIPT_DIR}/.." && pwd)"
+TEST_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${TEST_SCRIPT_DIR}/.." && pwd)"
+readonly TEST_SCRIPT_DIR REPO_ROOT
 readonly Y7_INSTALL="${TEST_SCRIPT_DIR}/y7-install"
 readonly TEST_LOG="/tmp/y7-test.log"
 

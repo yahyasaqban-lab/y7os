@@ -50,6 +50,7 @@ if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
 else
   Y7_RED='' Y7_GREEN='' Y7_YELLOW='' Y7_BLUE='' Y7_CYAN='' Y7_BOLD='' Y7_DIM='' Y7_NC=''
 fi
+export Y7_RED Y7_GREEN Y7_YELLOW Y7_BLUE Y7_CYAN Y7_BOLD Y7_DIM Y7_NC
 
 # ── Language Detection & Localization ────────────────────────
 y7_detect_lang() {
@@ -90,10 +91,10 @@ y7_load_locale() {
   fi
 
   if [[ -n "$locale_dir" ]]; then
-    # shellcheck disable=SC1090
+    # shellcheck disable=SC1090,SC1091
     [[ -f "${locale_dir}/en.sh" ]] && source "${locale_dir}/en.sh"
     if [[ "$lang" == "ar" && -f "${locale_dir}/ar.sh" ]]; then
-      # shellcheck disable=SC1090
+      # shellcheck disable=SC1090,SC1091
       source "${locale_dir}/ar.sh"
     fi
   fi
@@ -225,9 +226,9 @@ y7_resolve_model_tag() {
     tiny|tinyllama)     echo "tinyllama"; return ;;
   esac
 
-  local entry sname tag size min_ram arabic desc
+  local entry sname tag
   for entry in "${Y7_MODEL_REGISTRY[@]}"; do
-    IFS='|' read -r sname tag size min_ram arabic desc <<< "$entry"
+    IFS='|' read -r sname tag _ _ _ _ <<< "$entry"
     if [[ "$sname" == "$input" ]]; then
       echo "$tag"
       return
